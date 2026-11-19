@@ -2,14 +2,14 @@
 
 [← Parent](../README.md)　|　🌐 **English** / [简体中文](README.zh.md)
 
-Read PiPER Mate leader angles over USB serial and control the Piper follower over CAN. This directory provides three controller choices: teleoperation only, teleoperation with fixed damping, and teleoperation with gripper feedback.
+Read PiPER Mate leader angles over USB serial and control the Piper follower over CAN. This directory provides four controller choices: teleoperation only, fixed damping, gripper feedback, and a combined controller with selectable joint/gripper feedback.
 
 **On this page:**
 
 - [🧭 Choose a script](#overview)
 - [📦 Install dependencies](#setup)
 - [🔌 Configure connections](#quick-start)
-- [▶️ Run the three controllers](#run)
+- [▶️ Run the four controllers](#run)
 - [🦾 Dual-arm teleoperation (2 control 2)](#dual)
 - [↔️ Shared mapping and control mode](#mapping)
 - [🛠️ CAN utility scripts](#scripts)
@@ -32,6 +32,7 @@ Each script independently provides leader-to-follower teleoperation. They differ
 | [piper_pipermate.py](piper_pipermate.py) | Unlocks at startup; no load feedback | Basic position teleoperation |
 | [mate_damping.py](mate_damping.py) | Fixed six-joint damping, independent of follower load | Teleoperation with constant resistance |
 | [piper_gripper_feedback.py](piper_gripper_feedback.py) | Load-dependent gripper damping; heavier closing, lighter opening | Teleoperation with gripper-load feedback |
+| [piper_feedback.py](piper_feedback.py) | Selectable joint, gripper or combined load damping; HOLD off by default | Seven-axis teleoperation with configurable feedback |
 
 Complete installation and connection setup below, then choose a controller in the run section. Loop frequencies are software targets; achieved rate, tracking accuracy and damping feel require hardware validation.
 
@@ -58,13 +59,13 @@ source .venv/bin/activate
 python -m pip install -r python-sdk/requirements.txt
 ```
 
-Dependencies include `pyserial`, `fashionstar-uart-sdk`, `piper-sdk`, `python-can` and `scipy`. This is not a hardware-qualified lockfile; record the environment with `python -m pip freeze` when reporting tests.
+Dependencies include `pyserial`, `fashionstar-uart-sdk`, `piper-sdk`, `python-can`, `scipy` and `numpy`. This is not a hardware-qualified lockfile; record the environment with `python -m pip freeze` when reporting tests.
 
 <a id="quick-start"></a>
 
 ## 🔌 Configure connections
 
-All three controllers use USB serial and CAN. This example configures interface `can0` at `1000000` bit/s:
+All four controllers use USB serial and CAN. This example configures interface `can0` at `1000000` bit/s:
 
 ```bash
 bash find_all_can_port.sh
@@ -75,9 +76,9 @@ bash can_activate.sh can0 1000000
 
 <a id="run"></a>
 
-## ▶️ Run the three controllers
+## ▶️ Run the four controllers
 
-Run commands from the **repository root**. The three entries are alternatives; do not run them together.
+Run commands from the **repository root**. The four entries are alternatives; do not run them together.
 
 <a id="teleoperation"></a>
 
@@ -163,11 +164,59 @@ Processing: read Piper gripper CAN torque feedback → filter and deadzone/load 
 
 Logs show states such as `HEAVY_LOAD` / `LIGHT_LOAD`, raw/filtered torque, effective deadzone, target and calculated output power. Nm describes feedback torque; mW is a leader SDK damping parameter. They are not interchangeable. Use the current script values when tuning feel. Load estimation, communication and physical feel remain uncalibrated on hardware.
 
+<a id="full-feedback"></a>
+
+### 4. `piper_feedback.py` — Teleoperation with joint/gripper feedback
+
+**Purpose**: [piper_feedback.py](piper_feedback.py) combines the six-joint dynamics model, gripper feedback and optional HOLD. It independently teleoperates all seven axes; `--part` selects feedback coverage. No other controller above needs to run alongside it.
+
+**Run**:
+
+```bash
+# Teleoperation + six-joint and gripper damping (default part=both)
+python python-sdk/piper_feedback.py --feedback-enable
+
+# Teleoperation + six-joint damping only
+python python-sdk/piper_feedback.py --part joints --feedback-enable
+
+# Teleoperation + gripper damping only
+python python-sdk/piper_feedback.py --part gripper --feedback-enable
+
+# Teleoperation + calculation only; no damping or HOLD output
+python python-sdk/piper_feedback.py
+
+# Explicitly enable global stall HOLD and target freezing
+python python-sdk/piper_feedback.py --feedback-enable --hold-enable
+```
+
+`--part` **selects feedback coverage only; seven-axis teleoperation continues**. Omitting `--feedback-enable` still sends follower position targets, but applies no leader damping. HOLD is off by default; it requires both `--feedback-enable --hold-enable`. Once triggered, it keeps all seven leader servos and freezes all follower targets, including with `--part gripper`. Letting go or opening is not its automatic release criterion.
+
+Joint processing is CAN current feedback → fixed-coefficient drive-torque estimate → subtract URDF rigid-body model torque → residual filtering, deadzone and confirmation → leader damping. Gripper processing uses the CAN torque field directly, with heavier closing and lighter opening. Residuals can still include friction, model error and noise; they are not accurate external-force measurements.
+
+**Configure**: common CLI settings are below. Run `python python-sdk/piper_feedback.py --help` for the remaining gripper feel options.
+
+| Parameter | Current default | Purpose |
+| --- | --- | --- |
+| `--port` | `/dev/ttyUSB0` | Leader serial port |
+| `--can` | `can0` | Follower CAN interface |
+| `--rate` | 30 Hz | Target loop frequency; accepts 1–200 Hz |
+| `--part` | `both` | `joints` / `gripper` / `both` feedback coverage |
+| `--feedback-enable` | Off | Apply actual damping output |
+| `--hold-enable` | Off | Enable global HOLD; requires feedback enabled |
+| `--arm-max-power-mw` | 1200 mW | Ordinary damping cap per arm axis; accepts 400–1500 mW |
+| `--gripper-max-power-mw` | 1200 mW | Gripper closing damping cap; accepts 400–1500 mW |
+| `--gripper-full-scale-nm` | 0.35 Nm | Gripper excess torque for full output |
+| `--urdf` | `feedback-model/piper.urdf` | Default model relative to the script; read for joint feedback |
+
+Joint feedback requires `numpy` and the bundled [Piper URDF](feedback-model/piper.urdf), modeled with an upright fixed base, stock gripper and no added payload. Preserve the [model source record](feedback-model/SOURCE.txt) and [original license](feedback-model/LICENSE). Loading the model checks SHA256; an independently verified replacement requires both `--urdf PATH --model-sha256 HASH`. `--part gripper` does not read the URDF, although the file still imports `numpy` at startup.
+
+Current defaults differ from the standalone gripper script: this controller uses a 1200 mW gripper cap and 0.35 Nm full scale; the standalone gripper currently uses 1500 mW and 0.30 Nm. Tune the script you actually run. See the [feedback script guide](force-feedback/README.md) for the full algorithm, guards and parameter tables. Settings were checked against source; model fit, torque calibration, HOLD and physical feedback feel still require hardware validation.
+
 <a id="dual"></a>
 
 ## 🦾 Dual-arm teleoperation (2 control 2)
 
-[piper_pipermate_dual.py](piper_pipermate_dual.py) extends the position mapping from `piper_pipermate.py`: two PiPER-Mate leaders independently control two Piper followers, including grippers by default. It unlocks the leaders and applies no force feedback or fixed damping. This is an additional dual-arm entry; the three single-arm controllers above remain alternatives.
+[piper_pipermate_dual.py](piper_pipermate_dual.py) extends the position mapping from `piper_pipermate.py`: two PiPER-Mate leaders independently control two Piper followers, including grippers by default. It unlocks the leaders and applies no force feedback or fixed damping. This is an additional dual-arm entry; the four single-arm controllers above remain alternatives.
 
 Connect two separate UART devices and two separate CAN interfaces. The example maps `/dev/ttyUSB0` → `can0` on the left and `/dev/ttyUSB1` → `can1` on the right. Confirm CAN adapter identities before activation; use stable `/dev/serial/by-id/…` leader paths when available. Enable both followers separately as described above, then run:
 
@@ -192,7 +241,7 @@ Simulation tests cover routing, mapping, incomplete/nonfinite reads, reported CA
 
 ### Joint-angle conversion
 
-All three controllers use this position mapping. IDs 0–5 correspond to J1–J6; transmitted joint units are 0.001°.
+All four controllers use this position mapping. IDs 0–5 correspond to J1–J6; transmitted joint units are 0.001°.
 
 | Joint | Angle limits | Radian limits (approx.) | Direction |
 | --- | --- | --- | --- |
@@ -209,7 +258,7 @@ ID 6 uses a 0–45° to 0–0.08 m conversion, then converts to micrometres for 
 
 ### Control mode
 
-All three controllers pass `ctrl_mode=0x01`, `move_mode=0x01`, `move_spd_rate_ctrl=100` and `is_mit_mode=0xAD` to the Piper SDK. Interpret these values against the matching SDK/firmware.
+All four controllers pass `ctrl_mode=0x01`, `move_mode=0x01`, `move_spd_rate_ctrl=100` and `is_mit_mode=0xAD` to the Piper SDK. Interpret these values against the matching SDK/firmware.
 
 <a id="scripts"></a>
 

@@ -2,14 +2,14 @@
 
 [← Parent](../README.zh.md)　|　🌐 [English](README.md) / **简体中文**
 
-通过 PiPER Mate 主臂的 USB 串口读取角度，经 CAN 控制 Piper 从臂。本目录提供三个并列的控制脚本：单纯遥操作、遥操作＋固定阻尼、遥操作＋夹爪反馈。
+通过 PiPER Mate 主臂的 USB 串口读取角度，经 CAN 控制 Piper 从臂。本目录提供四个并列的控制脚本：单纯遥操作、遥操作＋固定阻尼、遥操作＋夹爪反馈，以及可选择六关节／夹爪反馈的总脚本。
 
 **本页导航：**
 
 - [🧭 选择脚本](#overview)
 - [📦 安装依赖](#setup)
 - [🔌 配置连接](#quick-start)
-- [▶️ 运行三个控制脚本](#run)
+- [▶️ 运行四个控制脚本](#run)
 - [🦾 双臂遥操作（2 控制 2）](#dual)
 - [↔️ 共用映射与控制模式](#mapping)
 - [🛠️ CAN 工具脚本](#scripts)
@@ -23,7 +23,7 @@
 
 ## 🧭 选择脚本
 
-三个脚本都可独立完成主从遥操作，区别在于主臂阻尼的来源。**每次只选择一个运行，不需要先启动另一个遥控脚本。**
+四个脚本都可独立完成主从遥操作，区别在于主臂阻尼的来源。**每次只选择一个运行，不需要先启动另一个遥控脚本。**
 
 <a id="features"></a>
 
@@ -32,6 +32,7 @@
 | [piper_pipermate.py](piper_pipermate.py) | 启动解锁，无负载反馈 | 基础主从位置遥操作 |
 | [mate_damping.py](mate_damping.py) | 六关节固定阻尼，不随从臂负载变化 | 遥操作时增加固定手感阻力 |
 | [piper_gripper_feedback.py](piper_gripper_feedback.py) | 仅夹爪随负载变化，合拢重、张开轻 | 遥操作并感受夹爪负载变化 |
+| [piper_feedback.py](piper_feedback.py) | 可选六关节、夹爪或两者的负载阻尼；HOLD 默认关闭 | 七轴遥操作＋可配置反馈总入口 |
 
 先完成下面的安装与连接，再到运行部分选择脚本。控制频率是软件目标值，实际频率、跟随精度和阻尼手感需实机验证。
 
@@ -58,13 +59,13 @@ source .venv/bin/activate
 python -m pip install -r python-sdk/requirements.txt
 ```
 
-依赖包括 `pyserial`、`fashionstar-uart-sdk`、`piper-sdk`、`python-can`和 `scipy`。依赖表不是实机验证过的锁定版本；报告测试时用 `python -m pip freeze` 记录环境。
+依赖包括 `pyserial`、`fashionstar-uart-sdk`、`piper-sdk`、`python-can`、`scipy` 和 `numpy`。依赖表不是实机验证过的锁定版本；报告测试时用 `python -m pip freeze` 记录环境。
 
 <a id="quick-start"></a>
 
 ## 🔌 配置连接
 
-三个脚本共用 USB 串口和 CAN 连接。以下示例将 CAN 接口配置为 `can0`、波特率 `1000000`：
+四个脚本共用 USB 串口和 CAN 连接。以下示例将 CAN 接口配置为 `can0`、波特率 `1000000`：
 
 ```bash
 bash find_all_can_port.sh
@@ -75,9 +76,9 @@ bash can_activate.sh can0 1000000
 
 <a id="run"></a>
 
-## ▶️ 运行三个控制脚本
+## ▶️ 运行四个控制脚本
 
-下列命令均从**仓库根目录**执行。三个入口相互替代，不要同时运行。
+下列命令均从**仓库根目录**执行。四个入口相互替代，不要同时运行。
 
 <a id="teleoperation"></a>
 
@@ -163,11 +164,59 @@ python python-sdk/piper_gripper_feedback.py
 
 日志显示 `HEAVY_LOAD`／`LIGHT_LOAD` 等状态、原始／滤波力矩、当前死区、目标及计算输出功率。Nm 是反馈力矩单位，mW 是主臂 SDK 阻尼参数，两者不能等同。手感参数以当前脚本中的值为准。负载估计、通信和实际手感尚未实机标定。
 
+<a id="full-feedback"></a>
+
+### 4. `piper_feedback.py` — 遥操作＋六关节／夹爪反馈
+
+**用途**：[piper_feedback.py](piper_feedback.py) 是包含六关节动力学模型、夹爪反馈和可选 HOLD 的总脚本。它独立完成七轴遥操作，通过 `--part` 选择反馈部位，不需要同时运行前面任何脚本。
+
+**运行**：
+
+```bash
+# Teleoperation + six-joint and gripper damping (default part=both)
+python python-sdk/piper_feedback.py --feedback-enable
+
+# Teleoperation + six-joint damping only
+python python-sdk/piper_feedback.py --part joints --feedback-enable
+
+# Teleoperation + gripper damping only
+python python-sdk/piper_feedback.py --part gripper --feedback-enable
+
+# Teleoperation + calculation only; no damping or HOLD output
+python python-sdk/piper_feedback.py
+
+# Explicitly enable global stall HOLD and target freezing
+python python-sdk/piper_feedback.py --feedback-enable --hold-enable
+```
+
+`--part` **只选择反馈部位，七轴遥操作始终继续**。不加 `--feedback-enable` 仍会发送从臂位置目标，只是不输出主臂阻尼。HOLD 默认关闭；只有同时加 `--feedback-enable --hold-enable` 才运行其判定。触发后会保持全部七个主臂舵机并冻结全部从臂目标，即使 `--part gripper` 也一样；松手或张开不等于自动解除 HOLD。
+
+六关节处理为“CAN 电流反馈 → 固定系数估算驱动力矩 → 减去 URDF 刚体模型力矩 → 残差滤波、死区和确认 → 主臂阻尼”；夹爪直接使用 CAN 力矩字段，合拢较重、张开较轻。残差仍可能包含摩擦、模型误差和噪声，不是准确外力测量。
+
+**配置**：常用命令行参数如下，其余夹爪手感参数可通过 `python python-sdk/piper_feedback.py --help` 查看。
+
+| 参数 | 当前默认值 | 作用 |
+| --- | --- | --- |
+| `--port` | `/dev/ttyUSB0` | 主臂串口 |
+| `--can` | `can0` | 从臂 CAN 接口 |
+| `--rate` | 30 Hz | 目标循环频率，允许 1–200 Hz |
+| `--part` | `both` | `joints`／`gripper`／`both`，选择反馈部位 |
+| `--feedback-enable` | 关闭 | 开启实际阻尼输出 |
+| `--hold-enable` | 关闭 | 开启全局 HOLD，需同时启用反馈 |
+| `--arm-max-power-mw` | 1200 mW | 六关节每轴普通阻尼上限，允许 400–1500 mW |
+| `--gripper-max-power-mw` | 1200 mW | 夹爪合拢阻尼上限，允许 400–1500 mW |
+| `--gripper-full-scale-nm` | 0.35 Nm | 夹爪超过死区后的额外满量程 |
+| `--urdf` | `feedback-model/piper.urdf` | 相对脚本定位的默认模型；启用六关节反馈时读取 |
+
+六关节反馈依赖 `numpy` 和随附的 [Piper URDF](feedback-model/piper.urdf)，模型按正装固定基座、标准夹爪、无额外载荷计算。保留[模型来源记录](feedback-model/SOURCE.txt)及[原始许可](feedback-model/LICENSE)。启动读取模型时会校验 SHA256；替换独立核对过的模型需同时提供 `--urdf PATH --model-sha256 HASH`。`--part gripper` 不读取 URDF，但文件开头仍导入 `numpy`。
+
+总脚本与独立夹爪脚本的当前默认值不同：本脚本夹爪上限为 1200 mW、满量程为 0.35 Nm；独立夹爪脚本当前为 1500 mW、0.30 Nm。请按实际选用的脚本调参。完整原理、保护条件和参数表见[反馈脚本说明](force-feedback/README.zh.md)。上述配置依据源码核对，模型匹配、力矩标定、HOLD 和反馈手感仍需实机验证。
+
 <a id="dual"></a>
 
 ## 🦾 双臂遥操作（2 控制 2）
 
-[piper_pipermate_dual.py](piper_pipermate_dual.py) 沿用 `piper_pipermate.py` 的位置映射：两个 PiPER-Mate 主臂分别控制两个 Piper 从臂，默认包含夹爪。启动时解锁主臂，不施加力反馈或固定阻尼。这是额外的双臂入口，上述三个单臂控制脚本仍为互斥选项。
+[piper_pipermate_dual.py](piper_pipermate_dual.py) 沿用 `piper_pipermate.py` 的位置映射：两个 PiPER-Mate 主臂分别控制两个 Piper 从臂，默认包含夹爪。启动时解锁主臂，不施加力反馈或固定阻尼。这是额外的双臂入口，上述四个单臂控制脚本仍为互斥选项。
 
 连接两个独立串口和两个独立 CAN 接口。示例左侧为 `/dev/ttyUSB0` → `can0`，右侧为 `/dev/ttyUSB1` → `can1`。激活前核对 CAN 适配器身份；主臂可优先使用稳定的 `/dev/serial/by-id/…` 路径。先按前述流程分别使能两个从臂，再运行：
 
@@ -192,7 +241,7 @@ python python-sdk/piper_pipermate_dual.py \
 
 ### 关节角度转换
 
-三个脚本的位置遥操作共用以下映射，ID 0–5 对应 J1–J6，发送单位为 0.001°。
+四个脚本的位置遥操作共用以下映射，ID 0–5 对应 J1–J6，发送单位为 0.001°。
 
 | 关节 | 角度限制 | 弧度限制（约） | 方向 |
 | --- | --- | --- | --- |
@@ -209,7 +258,7 @@ ID 6 的角度按 0–45° 对应 0–0.08 m 换算，再转换成夹爪指令�
 
 ### 控制模式
 
-三个脚本传入 Piper SDK 的参数为 `ctrl_mode=0x01`、`move_mode=0x01`、`move_spd_rate_ctrl=100` 和 `is_mit_mode=0xAD`；具体模式含义以匹配的 SDK／固件为准。
+四个脚本传入 Piper SDK 的参数为 `ctrl_mode=0x01`、`move_mode=0x01`、`move_spd_rate_ctrl=100` 和 `is_mit_mode=0xAD`；具体模式含义以匹配的 SDK／固件为准。
 
 <a id="scripts"></a>
 
@@ -251,7 +300,7 @@ ID 6 的角度按 0–45° 对应 0–0.08 m 换算，再转换成夹爪指令�
 2. **停止程序**：`Ctrl+C` 请求退出并尝试关闭连接，不等于硬件急停；脚本不会自动关闭从臂使能或让从臂回零。
 3. **主臂阻尼**：单纯遥操作脚本启动时解锁主臂；固定阻尼和夹爪反馈脚本会改变主臂阻力。
 4. **关节限制**：软限位只限制六轴目标角度，不保证碰撞、夹伤或断连保护。
-5. **只运行一个控制脚本**：这三个脚本共用串口／CAN，不要同时运行。
+5. **只运行一个控制脚本**：这四个脚本共用串口／CAN，不要同时运行。
 
 硬件通信、停止行为、跟随精度和反馈手感尚未完成统一实机验证。
 
