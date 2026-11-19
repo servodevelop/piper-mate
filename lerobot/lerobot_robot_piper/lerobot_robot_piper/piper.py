@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 from typing import Any
 
@@ -25,8 +26,9 @@ class Piper(Robot):
     def __init__(self, config: PiperConfig):
         super().__init__(config)
         self.config = config
-        self.piper = C_PiperInterface_V2("can0")
+        self.piper = C_PiperInterface_V2(config.can_name)
         self._is_connected:bool = False
+        self._port_open = False
 
         self.cameras = make_cameras_from_configs(config.cameras)
 
@@ -63,12 +65,25 @@ class Piper(Robot):
         return self._is_connected and all(cam.is_connected for cam in self.cameras.values())
 
     def connect(self, calibrate: bool = True) -> None:
-        self.piper.ConnectPort()
-        for cam in self.cameras.values():
-            cam.connect()
-        while( not self.piper.EnablePiper()):
-            time.sleep(0.01)
-        self._is_connected = True
+        if self.is_connected:
+            raise DeviceAlreadyConnectedError(f"{self} already connected")
+        if not math.isfinite(self.config.enable_timeout_s) or self.config.enable_timeout_s <= 0:
+            raise ValueError("enable_timeout_s must be finite and positive")
+        try:
+            self._port_open = True
+            self.piper.ConnectPort()
+            self.check_connection()
+            for cam in self.cameras.values():
+                cam.connect()
+            deadline = time.monotonic() + self.config.enable_timeout_s
+            while not self.piper.EnablePiper():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Piper enable timed out on {self.config.can_name}")
+                time.sleep(0.01)
+            self._is_connected = True
+        except BaseException:
+            self.disconnect()
+            raise
 
     @property
     def is_calibrated(self) -> bool:
@@ -126,7 +141,12 @@ class Piper(Robot):
         return max(min_val, min(value, max_val))
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
-
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected.")
+        values = [float(action[key]) for key in self.action_features]
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("Piper action must contain finite positions")
+        self.check_connection()
         self.piper.MotionCtrl_2(0x01, 0x01, 100, 0xAD)
         # self.piper.MotionCtrl_2(0x01, 0x01, 100, 0x00)
 
@@ -140,13 +160,32 @@ class Piper(Robot):
         gripper = round(self.clamp(float(action["Gripper.pos"]),0,100)*1000)
 
         self.piper.JointCtrl(joint_1, joint_2, joint_3, joint_4, joint_5,joint_6)
+        self.check_connection()
 
         self.piper.GripperCtrl(abs(gripper), 1000, 0x01, 0)
+        self.check_connection()
+        return dict(zip(self.action_features, [value * 0.001 for value in
+                    (joint_1, joint_2, joint_3, joint_4, joint_5, joint_6, gripper)]))
+
+    def check_connection(self):
+        # These SDK signals do not provide per-command delivery acknowledgements.
+        if (not self.piper.get_connect_status()
+                or not self.piper.GetCanBus().is_can_bus_ok() or not self.piper.isOk()):
+            raise ConnectionError(f"Piper CAN connection unhealthy: {self.config.can_name}")
 
     def disconnect(self):
         self._is_connected = False
         for cam in self.cameras.values():
-            cam.disconnect()
+            try:
+                cam.disconnect()
+            except Exception:
+                logger.exception("Could not disconnect camera")
+        if self._port_open:
+            self._port_open = False
+            try:
+                self.piper.DisconnectPort()
+            except Exception:
+                logger.exception("Could not disconnect %s", self.config.can_name)
 
         logger.info(f"{self} disconnected.")
 

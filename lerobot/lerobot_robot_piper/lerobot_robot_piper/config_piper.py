@@ -11,6 +11,7 @@ from lerobot.robots.config import RobotConfig
 class PiperConfig(RobotConfig):
     # Port to connect to the arm
     can_name: str
+    enable_timeout_s: float = 10.0
 
     # cameras
     cameras: dict[str, CameraConfig] = field(default_factory=dict)

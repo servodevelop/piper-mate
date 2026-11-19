@@ -18,6 +18,7 @@
 ## 📑 Contents
 
 - [📖 Introduction](#introduction)
+- [🦾 Dual-arm teleoperation (2 control 2)](#dual)
 - [🔧 Specifications](#specifications)
 - [🛒 Where to buy](#where-to-buy)
 - [🚀 Get started](docs/README.md)
@@ -36,9 +37,23 @@ PiPER-Mate is a compact leader arm from **[Fashion Star](https://fashionstar.com
 
 - **Six joints plus a trigger:** guide the arm and control the follower gripper with one hand.
 - **Three software paths:** direct Python control, ROS 2 Humble nodes, and LeRobot adapters for recording demonstrations and training policies.
+- **Single-arm and dual-arm control:** Python SDK and LeRobot both provide two-leader/two-follower teleoperation without force feedback.
 - **Build and modify:** browse the assembly BOM, STEP models, dimension drawings, native CAD source and 3MF print projects.
 
 This repository contains the PiPER-Mate leader resources and PiPER integration code. The follower needs its own hardware, power supply and CAN interface. See [setup and current validation limits](docs/README.md) before first use; the project-wide license is [pending confirmation](LICENSE.md).
+
+<a id="dual"></a>
+
+## 🦾 Dual-arm teleoperation (2 control 2)
+
+Two PiPER-Mate leaders independently control two Piper followers: left to left and right to right, with six joints and a gripper per side. Each leader needs a separate USB serial connection and each follower a separate CAN interface.
+
+| Workflow | Entry and instructions |
+| --- | --- |
+| Python position teleoperation, without force feedback | [piper_pipermate_dual.py](python-sdk/piper_pipermate_dual.py) · [Ports, parameters and startup](python-sdk/README.md#dual) |
+| LeRobot dual-arm teleoperation and recording, without force feedback | [Dual-arm adapters and commands](lerobot/README.md#dual), with 14 position features and shared cameras |
+
+The default mapping is `/dev/ttyUSB0` → `can0` on the left and `/dev/ttyUSB1` → `can1` on the right; all four connections are configurable. Python followers need to be enabled separately; LeRobot enables them during connection. Left/right commands are sent sequentially. Simulation tests cover routing, mapping and error handling; physical following, stopping, actual timing and dataset recording remain unverified.
 
 <a id="specifications"></a>
 

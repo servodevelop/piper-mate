@@ -18,6 +18,7 @@
 ## 📑 目录
 
 - [📖 项目介绍](#introduction)
+- [🦾 双臂遥操作（2 控制 2）](#dual)
 - [🔧 规格](#specifications)
 - [🛒 购买入口](#where-to-buy)
 - [🚀 开始使用](docs/README.zh.md)
@@ -36,9 +37,23 @@ PiPER-Mate 是 **[Fashion Star](https://fashionstar.com.hk/)** 开发的紧凑�
 
 - **六关节加手柄输入：** 单手引导机械臂，同时控制从臂夹爪。
 - **三条软件路径：** Python 直接控制、ROS 2 Humble 节点，以及用于采集示范和训练策略的 LeRobot 适配器。
+- **单臂与双臂控制：** Python SDK 和 LeRobot 均提供两个主臂控制两个从臂的无力反馈遥操作。
 - **制作与改装：** 提供装配 BOM、STEP 模型、尺寸图、原生 CAD 源文件和 3MF 打印项目。
 
 本仓库维护 PiPER-Mate 主臂资料及 PiPER 对接代码。从臂需另备硬件、电源和 CAN 接口。首次使用前请阅读[连接步骤与当前验证范围](docs/README.zh.md)；项目整体许可[尚待确认](LICENSE.md)。
+
+<a id="dual"></a>
+
+## 🦾 双臂遥操作（2 控制 2）
+
+两个 PiPER-Mate 主臂分别控制两个 Piper 从臂：左侧控制左侧，右侧控制右侧，每侧包含六关节和一个夹爪。每个主臂需要独立 USB 串口，每个从臂需要独立 CAN 接口。
+
+| 使用路径 | 入口与说明 |
+| --- | --- |
+| Python 位置遥操作，无力反馈 | [piper_pipermate_dual.py](python-sdk/piper_pipermate_dual.py) · [端口、参数与启动步骤](python-sdk/README.zh.md#dual) |
+| LeRobot 双臂遥操作与采集，无力反馈 | [双臂适配器与运行命令](lerobot/README.zh.md#dual)，包含 14 个位置特征及共享相机 |
+
+默认左侧为 `/dev/ttyUSB0` → `can0`，右侧为 `/dev/ttyUSB1` → `can1`，四个连接均可配置。Python 路径需要分别使能从臂；LeRobot 在连接时自动使能。左右指令顺序发送。模拟测试覆盖路由、映射及异常处理；实体跟随、停止、实际时序和数据集录制仍未验证。
 
 <a id="specifications"></a>
 

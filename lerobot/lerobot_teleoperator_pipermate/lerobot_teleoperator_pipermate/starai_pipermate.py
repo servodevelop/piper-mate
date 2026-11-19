@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 from typing import Any
 
@@ -21,6 +22,7 @@ class PiperMate(Teleoperator):
         super().__init__(config)
         self.config = config
         self._is_connected = False
+        self._port_open = False
         self.porthandler:PortHandler = PortHandler(self.config.port,self.config.baudrate)
         self.motors = {"Joint_1": 0,
                         "Joint_2": 1,
@@ -73,16 +75,20 @@ class PiperMate(Teleoperator):
         if self.is_connected:
             raise DeviceAlreadyConnectedError(f"{self} already connected")
 
-        self.porthandler.openPort()
-        for motor,value in self.motors.items():
-            if not self.porthandler.ping(value):
-                raise Exception(f"motor not found id:{value}")
-
-        for motor,value in self.motors.items():
-            self.porthandler.write["Stop_On_Control_Mode"](value, "unlocked", 900)
-            time.sleep(0.01)
-        self.porthandler.ResetLoop(0xFF)
-        self._is_connected = True 
+        try:
+            self._port_open = True
+            self.porthandler.openPort()
+            for motor,value in self.motors.items():
+                if not self.porthandler.ping(value):
+                    raise RuntimeError(f"motor not found id:{value}")
+            for motor,value in self.motors.items():
+                self.porthandler.write["Stop_On_Control_Mode"](value, "unlocked", 900)
+                time.sleep(0.01)
+            self.porthandler.ResetLoop(0xFF)
+            self._is_connected = True
+        except BaseException:
+            self.disconnect()
+            raise
         logger.info(f"{self} connected.")
 
     @property
@@ -111,11 +117,16 @@ class PiperMate(Teleoperator):
 
 
     def get_action(self) -> dict[str, float]:
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected.")
         start = time.perf_counter()
 
         monitor_data: dict[str, Monitor_data]= self.porthandler.sync_read["Monitor"](self.motors)
         
-        action = {f"{motor}.pos": self.clamp(val.current_position * self.joint_dir[motor],self.angle_min[motor],self.angle_max[motor]) for motor, val in monitor_data.items()}
+        positions = {motor: float(monitor_data[motor].current_position) for motor in self.motors}
+        if not all(math.isfinite(value) for value in positions.values()):
+            raise ValueError("PiPER-Mate sample must contain finite positions")
+        action = {f"{motor}.pos": self.clamp(value * self.joint_dir[motor], self.angle_min[motor], self.angle_max[motor]) for motor, value in positions.items()}
 
         dt_ms = (time.perf_counter() - start) * 1e3
         logger.debug(f"{self} read action: {dt_ms:.1f}ms")
@@ -125,13 +136,15 @@ class PiperMate(Teleoperator):
         raise NotImplementedError
 
     def disconnect(self) -> None:
-        if not self.is_connected:
-            DeviceNotConnectedError(f"{self} is not connected.")
-        self.porthandler.closePort()
         self._is_connected = False
+        if self._port_open:
+            self._port_open = False
+            try:
+                self.porthandler.closePort()
+            except Exception:
+                logger.exception("Could not close %s", self.config.port)
 
         logger.info(f"{self} disconnected.")
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
-    
