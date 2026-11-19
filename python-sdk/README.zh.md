@@ -10,6 +10,7 @@
 - [📦 安装依赖](#setup)
 - [🔌 配置连接](#quick-start)
 - [▶️ 运行三个控制脚本](#run)
+- [🦾 双臂遥操作（2 控制 2）](#dual)
 - [↔️ 共用映射与控制模式](#mapping)
 - [🛠️ CAN 工具脚本](#scripts)
 - [🔧 故障排除](#troubleshooting)
@@ -161,6 +162,29 @@ python python-sdk/piper_gripper_feedback.py
 | `GRIPPER_OPEN_MAX_POWER_MW` | 240 mW | 张开目标上限 |
 
 日志显示 `HEAVY_LOAD`／`LIGHT_LOAD` 等状态、原始／滤波力矩、当前死区、目标及计算输出功率。Nm 是反馈力矩单位，mW 是主臂 SDK 阻尼参数，两者不能等同。手感参数以当前脚本中的值为准。负载估计、通信和实际手感尚未实机标定。
+
+<a id="dual"></a>
+
+## 🦾 双臂遥操作（2 控制 2）
+
+[piper_pipermate_dual.py](piper_pipermate_dual.py) 沿用 `piper_pipermate.py` 的位置映射：两个 PiPER-Mate 主臂分别控制两个 Piper 从臂，默认包含夹爪。启动时解锁主臂，不施加力反馈或固定阻尼。这是额外的双臂入口，上述三个单臂控制脚本仍为互斥选项。
+
+连接两个独立串口和两个独立 CAN 接口。示例左侧为 `/dev/ttyUSB0` → `can0`，右侧为 `/dev/ttyUSB1` → `can1`。激活前核对 CAN 适配器身份；主臂可优先使用稳定的 `/dev/serial/by-id/…` 路径。先按前述流程分别使能两个从臂，再运行：
+
+```bash
+bash can_activate.sh can0 1000000
+bash can_activate.sh can1 1000000
+python python-sdk/piper_pipermate_dual.py \
+  --left-port /dev/ttyUSB0 --left-can can0 \
+  --right-port /dev/ttyUSB1 --right-can can1 \
+  --rate 100
+```
+
+加 `--no-gripper` 可只读取／控制每侧六关节。`--rate` 接受 1–200 Hz，默认 100 Hz，仅为软件目标。每侧保留原脚本的六关节限位／方向及 0–45° → 0–80 mm 夹爪换算，不额外限幅夹爪。发送任一侧前，会先检查两侧主臂样本完整且为有限数值，并检查 SDK CAN 健康状态。重复串口路径（包括软链接别名）和 CAN 名称会被拒绝。
+
+抛出的 I/O 错误或已报告的 CAN 健康异常会终止程序，并尝试关闭两侧连接。SDK 可能吞掉发送错误，其健康信号不是逐条目标的送达确认，也无法立即识别全部断连。左右顺序写入，不保证硬同步。`Ctrl+C` 关闭连接，不会关闭从臂使能、回零，也不等于硬件急停。不要在这些设备上同时运行其他控制程序。
+
+模拟测试覆盖路由、映射、不完整／非有限读数、已报告的 CAN 故障和部分启动／清理失败。实机跟随、停止、实际频率及通信中断行为仍需硬件验证。
 
 <a id="mapping"></a>
 

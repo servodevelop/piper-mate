@@ -10,6 +10,7 @@ Read PiPER Mate leader angles over USB serial and control the Piper follower ove
 - [📦 Install dependencies](#setup)
 - [🔌 Configure connections](#quick-start)
 - [▶️ Run the three controllers](#run)
+- [🦾 Dual-arm teleoperation (2 control 2)](#dual)
 - [↔️ Shared mapping and control mode](#mapping)
 - [🛠️ CAN utility scripts](#scripts)
 - [🔧 Troubleshooting](#troubleshooting)
@@ -161,6 +162,29 @@ Processing: read Piper gripper CAN torque feedback → filter and deadzone/load 
 | `GRIPPER_OPEN_MAX_POWER_MW` | 240 mW | Opening target cap |
 
 Logs show states such as `HEAVY_LOAD` / `LIGHT_LOAD`, raw/filtered torque, effective deadzone, target and calculated output power. Nm describes feedback torque; mW is a leader SDK damping parameter. They are not interchangeable. Use the current script values when tuning feel. Load estimation, communication and physical feel remain uncalibrated on hardware.
+
+<a id="dual"></a>
+
+## 🦾 Dual-arm teleoperation (2 control 2)
+
+[piper_pipermate_dual.py](piper_pipermate_dual.py) extends the position mapping from `piper_pipermate.py`: two PiPER-Mate leaders independently control two Piper followers, including grippers by default. It unlocks the leaders and applies no force feedback or fixed damping. This is an additional dual-arm entry; the three single-arm controllers above remain alternatives.
+
+Connect two separate UART devices and two separate CAN interfaces. The example maps `/dev/ttyUSB0` → `can0` on the left and `/dev/ttyUSB1` → `can1` on the right. Confirm CAN adapter identities before activation; use stable `/dev/serial/by-id/…` leader paths when available. Enable both followers separately as described above, then run:
+
+```bash
+bash can_activate.sh can0 1000000
+bash can_activate.sh can1 1000000
+python python-sdk/piper_pipermate_dual.py \
+  --left-port /dev/ttyUSB0 --left-can can0 \
+  --right-port /dev/ttyUSB1 --right-can can1 \
+  --rate 100
+```
+
+Use `--no-gripper` to read/control only six joints per side. `--rate` accepts 1–200 Hz; 100 Hz is the default software target. Each side retains the original six-joint limits/directions and 0–45° → 0–80 mm gripper conversion, without additional gripper clipping. Both complete finite leader samples and SDK CAN health are checked before either side is sent. Duplicate UART paths (including symlink aliases) and CAN names are rejected.
+
+Raised I/O errors or reported CAN health failures end the process and attempt to close both sides. The SDK can swallow send errors; its health signals do not acknowledge each target or detect all link failures immediately. Left/right writes are sequential, with no hard synchronization guarantee. `Ctrl+C` closes connections; it does not disable followers, return them home or provide an emergency stop. Do not run another controller on these devices.
+
+Simulation tests cover routing, mapping, incomplete/nonfinite reads, reported CAN faults and partial-startup/cleanup failures. Physical following, stopping, actual loop rate and communication-loss behavior still need hardware validation.
 
 <a id="mapping"></a>
 
