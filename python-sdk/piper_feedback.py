@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PiPER-Mate / Piper：单文件遥控、连续阻尼、堵转 HOLD（实验性）。
+"""PiPER-Mate / Piper：单文件遥控、连续阻尼、全轴或夹爪 HOLD（实验性）。
 
 运行：python piper_feedback.py --feedback-enable
 观察：python piper_feedback.py              # 仍发送遥控目标，只不施加阻尼/HOLD。
@@ -12,7 +12,7 @@
 残差 = 测量力矩 - 模型力矩（夹爪不减模型）。单位 Nm，不是准确接触力。
 死区不是“四区”：小于门槛的信号不建立普通阻尼。
 连续超死区只表示负载信号持续存在，不等于碰撞。
-普通阻尼与 HOLD 是两条独立判据：HOLD 还需要角差、负载、持续不前进。
+全轴堵转 HOLD 使用角差、负载和进展判据。夹爪 HOLD 使用持续高阻尼判据。
 """
 # ==================== 所有导入集中在开头 ====================
 import argparse
@@ -41,10 +41,10 @@ GRIPPER_RECOVERY_S = .10     #夹爪恢复时间为 100 ms
 MAX_TEMPERATURE_C = 80.      #电机温度上限80
 DEFAULT_POWER_MW = 1200      #阻尼上限设置成1200 mW
 HOLD_POWER_MW = 1500        # 普通阻尼上限；HOLD 单独使用 1500 mW。
-DEFAULT_RATE_HZ = 100.        #程序默认目标控制频率为 30 Hz。
+DEFAULT_RATE_HZ = 100.        # 程序默认目标控制频率为 100 Hz。
 # 六轴增强反馈起点：原 RS 死区/额外满输出力矩减半，未实机标定。
-ARM_DEADZONE_NM = [.45, .5, .5, .3, .175, .175]
-ARM_FULL_SCALE_NM = [.5, 1.5, 2.5, 1.5, .5, .5]
+ARM_DEADZONE_NM = [.5, .45, .5, .15, .175, .05]
+ARM_FULL_SCALE_NM = [.5, 1.5, 2.5, 0.9, .5, .25]
 # 普通版 Piper 的关节侧力矩换算，输入电流 A，输出 Nm；不适用于 H/L/X。
 # 官方 pyAgxArm/api/constants.py：高速反馈 torque = current * K * B * C。
 # https://github.com/agilexrobotics/pyAgxArm/blob/master/pyAgxArm/api/constants.py
@@ -69,6 +69,12 @@ GRIPPER_CONTACT_CONFIRM_S = .02
 GRIPPER_POWER_FILTER_S = .03
 GRIPPER_MOTION_EPS_DEG = .02
 GRIPPER_DIRECTION_GAP_S = .10
+GRIPPER_HOLD_THRESHOLD_MW = 1500  # Minimum rounded damping command for HOLD (mW).
+GRIPPER_HOLD_CONFIRM_S = 1.5  # Continuous high damping required to lock (s).
+GRIPPER_HOLD_POWER_MW = 1500  # Servo power parameter in lock mode (mW).
+GRIPPER_HOLD_RELEASE_STEP_DEG = .2  # Opening travel per release step (deg).
+GRIPPER_HOLD_RELEASE_STEPS = 3
+GRIPPER_HOLD_MAX_DELTA_DEG = .5  # Reject larger jumps in an opening gesture (deg).
 MODEL_PATH = Path(__file__).with_name('feedback-model') / 'piper.urdf'
 MODEL_SHA256 = '25eabe478d6ed81b450433616974e337c815a75974a6a505f7567e44ca99276c'
 JOINT_SIGNS = [-1., 1., 1., -1., 1., -1.]
@@ -536,7 +542,7 @@ class JointFeedback:
         # 三组数值依次为 J1..J6 的基础死区、速度余量、额外满输出力矩，单位 Nm。
         # 关节各有一套滤波/持续确认/功率历史；基础死区/满输出量程为 RS 原值一半。
         self.axes = [AxisDamping(max_power, d, m, f) for d, m, f in
-                     zip(ARM_DEADZONE_NM, [.15, .4, .6, .2, .15, .15], ARM_FULL_SCALE_NM)]
+                     zip(ARM_DEADZONE_NM, [.15, .4, .6, .15, .15, .10], ARM_FULL_SCALE_NM)]
         self.blocked = set()
         # blocked 保存接近限位、暂时不施加阻尼的轴；使用进入/退出滞回。
         self.powers = [0.] * 6
@@ -778,7 +784,7 @@ class DampingOutput:
         # servo_id → (上次模式, 上次功率参数, 上次成功写入时间)。
         self.sent = {}
 
-    def apply(self, powers, now, holding=False):
+    def apply(self, powers, now, holding=False, *, gripper_holding=False):
         """powers 的顺序必须与 ids 一致；观察模式跳过实际阻尼写入。"""
         if not self.enabled:
             return
@@ -787,7 +793,10 @@ class DampingOutput:
                 raise ValueError('Invalid damping power')
             power = round(power)  #取整函数，最接近的数字
             # 零功率有特殊固件含义，零输出必须显式解锁。
-            mode, value = ('locked', HOLD_POWER_MW) if holding else (
+            lock_power = HOLD_POWER_MW if holding else None
+            if gripper_holding and servo_id == 6 and lock_power is None:
+                lock_power = GRIPPER_HOLD_POWER_MW
+            mode, value = ('locked', lock_power) if lock_power is not None else (
                 ('unlocked', 900) if power == 0 else ('damping', power))
             previous = self.sent.get(servo_id)
             # 首次发送、模式变化、功率变化至少 10 mW 或距上次发送 0.5 s，
@@ -796,8 +805,8 @@ class DampingOutput:
                     or now - previous[2] >= .5):
                 #发送的四个条件，1.第一次发送；2.模式变换；3。功率参数相差10；4.时间过了0.5s
                 # 与 mate_demo.py 一样，直接调用 SDK 的阻尼/卸力接口。
-                if holding:
-                    self.servo.stop_on_control_mode(servo_id, method=0x11, power=HOLD_POWER_MW)  #相当于锁起来
+                if mode == 'locked':
+                    self.servo.stop_on_control_mode(servo_id, method=0x11, power=value)
                 elif power == 0:
                     self.servo.stop_on_control_mode(servo_id, method=0x10, power=900)  #解锁
                 else:
@@ -879,18 +888,84 @@ class StallHold:
                 self.counts[i] = 0
 
 
+class GripperHold:
+    """Latch the follower target and detect a small opening gesture on the leader."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.held_angle = self.high_since = self.last_sample = None
+        self.last_angle = self.last_leader_time = None
+        self.release_steps = 0
+        self.release_travel = 0.
+
+    def update(self, angle, power, sample_time, now):
+        """Use fresh CAN samples to lock and fresh leader angles to release."""
+        if power == 0 or not -.02 <= now - sample_time <= SOURCE_AGE_S:
+            self.reset()
+            return
+        if angle is None:
+            self.high_since = self.last_sample = None
+            self.last_angle = self.last_leader_time = None
+            self.release_steps = 0
+            self.release_travel = 0.
+            return
+
+        previous_angle, previous_time = self.last_angle, self.last_leader_time
+        self.last_angle, self.last_leader_time = angle, now
+        if self.held_angle is not None:
+            delta = angle - previous_angle if previous_angle is not None else 0.
+            if (previous_time is None or now - previous_time > SOURCE_AGE_S
+                    or delta < -GRIPPER_MOTION_EPS_DEG
+                    or delta > GRIPPER_HOLD_MAX_DELTA_DEG):
+                self.release_steps = 0
+                self.release_travel = 0.
+            elif delta >= GRIPPER_MOTION_EPS_DEG:
+                self.release_travel += delta
+                if self.release_travel + 1e-9 >= GRIPPER_HOLD_RELEASE_STEP_DEG:
+                    self.release_steps += 1
+                    self.release_travel = 0.
+                    if self.release_steps >= GRIPPER_HOLD_RELEASE_STEPS:
+                        self.reset()
+            return
+
+        # The SDK command uses integer mW, so a filtered value near the cap can qualify.
+        high_power = round(power) >= GRIPPER_HOLD_THRESHOLD_MW
+        if (not high_power or previous_time is None
+                or now - previous_time > SOURCE_AGE_S):
+            self.high_since = None
+        if self.last_sample is not None and sample_time <= self.last_sample:
+            return
+        if self.last_sample is None or sample_time - self.last_sample > SOURCE_AGE_S:
+            self.high_since = None
+        self.last_sample = sample_time
+        if high_power:
+            if self.high_since is None:
+                self.high_since = sample_time
+            if sample_time - self.high_since + 1e-9 >= GRIPPER_HOLD_CONFIRM_S:
+                self.held_angle = angle
+
+
 class IntegratedFeedback:
-    """把两路普通阻尼与全局 HOLD 组织起来；不连接设备，可直接离线测试。"""
+    """组织普通阻尼、全轴堵转 HOLD 和夹爪 HOLD，可离线测试。"""
     def __init__(self, model, arm_max=DEFAULT_POWER_MW, gripper_max=GRIPPER_MAX_POWER_MW,
-                 part='both', enabled=False, hold_enabled=False, gripper_options=None):
+                 part='both', enabled=False, hold_enabled=False, gripper_options=None,
+                 *, gripper_hold_enabled=False):
         self.enabled = enabled
         self.hold_enabled = hold_enabled
         self.arm = JointFeedback(model, arm_max, home_guard=True) if part in ('joints', 'both') else None
         self.gripper = GripperFeedback(gripper_max, **(gripper_options or {})) if part in ('gripper', 'both') else None
         selected = (list(range(6)) if self.arm else []) + ([6] if self.gripper else [])
         self.hold = StallHold(selected)
+        self.gripper_hold = GripperHold() if gripper_hold_enabled and self.gripper and enabled else None
+        self.gripper_releasing = False
         self.held_target = None
         self.powers = [0.] * 7
+
+    @property
+    def gripper_holding(self):
+        return self.gripper_hold is not None and self.gripper_hold.held_angle is not None
 
     def update_leader_intent(self, angle_deg, now):
         """只确认方向并允许平滑减阻；不读取新负载，不增加输出。"""
@@ -906,25 +981,31 @@ class IntegratedFeedback:
         # 诊断模式可以显示“会触发 HOLD”，但不能篡改实际遥控目标。
         if self.enabled and self.hold_enabled and self.hold.holding and self.held_target is not None:
             return self.held_target[:]
-        return requested[:]
+        target = requested[:]
+        if self.gripper_holding:
+            target[6] = self.gripper_hold.held_angle
+        return target
 
     def update_dynamic(self, q, torque, now, position_times, torque_times, *, leader_gripper_deg=None):
         # 与 RS DynamicObserver 一样：任一反馈轴超过估计器 150 ms 限制，
         # 两路普通阻尼一起清零。通信是否应退出，由 CANFeedback 的 250 ms 门限决定。
+        self.powers = [0.] * 7
         if any(not -.02 <= now - t <= SOURCE_AGE_S for t in [*position_times, *torque_times]):
             if self.arm:
                 self.arm.reset()
             if self.gripper:
                 self.gripper.reset()
-            self.powers = [0.] * 7
-            return
-        self.powers = [0.] * 7
-        if self.arm:
-            self.powers[:6] = self.arm.update(q[:6], torque[:6], now, position_times[:6],
-                                               torque_received_at=torque_times[:6])
-        if self.gripper:
-            self.powers[6] = self.gripper.update(q[6], torque[6], now, position_times[6],
-                                                 leader_angle_deg=leader_gripper_deg)
+        else:
+            if self.arm:
+                self.powers[:6] = self.arm.update(q[:6], torque[:6], now, position_times[:6],
+                                                   torque_received_at=torque_times[:6])
+            if self.gripper:
+                self.powers[6] = self.gripper.update(q[6], torque[6], now, position_times[6],
+                                                     leader_angle_deg=leader_gripper_deg)
+        if self.gripper_hold is not None:
+            was_holding = self.gripper_holding
+            self.gripper_hold.update(leader_gripper_deg, self.powers[6], position_times[6], now)
+            self.gripper_releasing = was_holding and not self.gripper_holding
 
     def update(self, sent_target, q, torque, now, position_times, torque_times, *, leader_gripper_deg=None):
         self.update_dynamic(q, torque, now, position_times, torque_times,
@@ -947,7 +1028,12 @@ class IntegratedFeedback:
     def output(self):
         if self.hold_enabled and self.hold.holding:
             return [float(HOLD_POWER_MW)] * 7, True
-        return self.powers[:], False
+        powers = self.powers[:]
+        if self.gripper_holding:
+            powers[6] = GRIPPER_HOLD_POWER_MW
+        elif self.gripper_releasing:
+            powers[6] = 0.  # 本轮先显式卸力，下轮恢复普通阻尼。
+        return powers, False
 
 
 # ==================== 8. 主臂串口、可靠读帧、原遥控映射 ====================
@@ -1138,6 +1224,25 @@ def send_follower(piper, target):
 
 
 # ==================== 9. 完整遥控循环（按此顺序阅读） ====================
+def add_hold_arguments(parser):
+    hold_modes = parser.add_mutually_exclusive_group()
+    hold_modes.add_argument('--hold-enable', action='store_true', help='显式启用RS全轴HOLD，须同时启用反馈')
+    hold_modes.add_argument('--gripper-hold-enable', action='store_true',
+                            help='启用夹爪独立HOLD，须同时启用反馈且包含夹爪')
+
+
+def validate_hold_arguments(parser, args):
+    if args.hold_enable and not args.feedback_enable:
+        parser.error('--hold-enable requires --feedback-enable')
+    if args.gripper_hold_enable:
+        if not args.feedback_enable:
+            parser.error('--gripper-hold-enable requires --feedback-enable')
+        if args.part == 'joints':
+            parser.error('--gripper-hold-enable requires --part gripper or both')
+        if args.gripper_max_power_mw < GRIPPER_HOLD_THRESHOLD_MW:
+            parser.error(f'--gripper-hold-enable requires a gripper cap of at least {GRIPPER_HOLD_THRESHOLD_MW} mW')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--port', default='/dev/ttyUSB0')
@@ -1149,7 +1254,7 @@ def main(argv=None):
     parser.add_argument('--arm-max-power-mw', type=int, default=DEFAULT_POWER_MW)
     parser.add_argument('--gripper-max-power-mw', type=int, default=GRIPPER_MAX_POWER_MW)
     parser.add_argument('--feedback-enable', action='store_true')
-    parser.add_argument('--hold-enable', action='store_true', help='显式启用RS全轴HOLD，须同时启用反馈')
+    add_hold_arguments(parser)
     parser.add_argument('--gripper-min-power-mw', type=int, default=GRIPPER_BASE_POWER_MW)
     parser.add_argument('--gripper-deadzone-nm', type=float, default=GRIPPER_DEADZONE_NM)
     parser.add_argument('--gripper-full-scale-nm', type=float, default=GRIPPER_FULL_SCALE_NM)
@@ -1163,7 +1268,7 @@ def main(argv=None):
     parser.add_argument('--model-sha256', help='替换 URDF 时，显式提供已核对的 SHA256')
     args = parser.parse_args(argv)
     if args.diagnose_leader:
-        if args.feedback_enable or args.hold_enable:
+        if args.feedback_enable or args.hold_enable or args.gripper_hold_enable:
             parser.error('--diagnose-leader cannot be combined with feedback/HOLD output')
         diagnose_leader(args.port)
         return
@@ -1175,8 +1280,7 @@ def main(argv=None):
         parser.error('ordinary power limits must be within 400..1500 mW, as in RS')
 
     #加载urdf动力学模型
-    if args.hold_enable and not args.feedback_enable:
-        parser.error('--hold-enable requires --feedback-enable')
+    validate_hold_arguments(parser, args)
     gripper_options = dict(base_power_mw=args.gripper_min_power_mw,
                            deadzone_nm=args.gripper_deadzone_nm,
                            full_scale_nm=args.gripper_full_scale_nm,
@@ -1203,7 +1307,8 @@ def main(argv=None):
 
     #创建力反馈计算器
     feedback = IntegratedFeedback(model, args.arm_max_power_mw, args.gripper_max_power_mw,
-                                  args.part, args.feedback_enable, args.hold_enable, gripper_options)
+                                  args.part, args.feedback_enable, args.hold_enable, gripper_options,
+                                  gripper_hold_enabled=args.gripper_hold_enable)
     reader = CANFeedback()
     leader = piper = output = bus = checked_tx = None
     leader_gap_since = None
@@ -1244,6 +1349,8 @@ def main(argv=None):
                     raise
                 time.sleep(.005)
         print(f'单文件遥控+反馈；part={args.part}；实际阻尼输出={args.feedback_enable}；HOLD启用={args.hold_enable}')
+        if args.gripper_hold_enable:
+            print(f'夹爪HOLD启用；门槛={GRIPPER_HOLD_THRESHOLD_MW} mW；持续={GRIPPER_HOLD_CONFIRM_S:g} s')
         print(f'夹爪策略={GRIPPER_PROFILE}；脚本={Path(__file__).resolve()}；参数={gripper_options}')
         print('正装 Piper/标准夹爪，模型与力矩未实机标定；Ctrl+C 退出。')
         shown = 0.
@@ -1260,7 +1367,7 @@ def main(argv=None):
             if leader_gap_since is not None and after_read - leader_gap_since >= LEADER_TIMEOUT_S:
                 raise FeedbackError('Leader missing for 0.25 s; late sample rejected')
             if angles is not None:
-                if feedback.update_leader_intent(angles[6], after_read):
+                if feedback.update_leader_intent(angles[6], after_read) and not feedback.gripper_holding:
                     reduced, holding = feedback.output()
                     output.apply(reduced, after_read, holding=holding)
             snapshot = reader.checked_snapshot(bus)  # 必须先检查 CAN，再允许发送目标。
@@ -1271,7 +1378,7 @@ def main(argv=None):
                 if now - leader_gap_since >= LEADER_TIMEOUT_S:
                     raise FeedbackError('Leader missing for 0.25 s')
                 # 与 RS 一样：暂停新目标，普通阻尼继续用新鲜从臂数据计算。
-                # 保留现有 HOLD；不在缺帧时新触发/解除 HOLD。
+                # 保留已有全轴 HOLD；夹爪 HOLD 仍检查 CAN 时效并清除手势进度。
                 feedback.leader_gap(now)
                 feedback.update_dynamic(snapshot.q, snapshot.torque, now,
                                         snapshot.position_times, snapshot.torque_times)
@@ -1287,9 +1394,11 @@ def main(argv=None):
                                 snapshot.position_times, snapshot.torque_times,
                                 leader_gripper_deg=requested[6])
             powers, holding = feedback.output()
-            output.apply(powers, now, holding=holding)
+            output.apply(powers, now, holding=holding, gripper_holding=feedback.gripper_holding)
             if now - shown >= .5:
                 state = 'HOLD' if holding else 'DAMPING/FREE'
+                if feedback.gripper_holding:
+                    state = 'GRIPPER_HOLD'
                 diagnostic = ''
                 if feedback.gripper:
                     grip = feedback.gripper

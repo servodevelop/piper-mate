@@ -91,7 +91,7 @@ tau_gripper_nm = gripper.gripper_state.grippers_effort / 1000.0
 
 SDK 返回的这两个字段要除以 1000 才得到 Nm。**SDK 读驱动状态不需要 URDF；六关节要从驱动力矩中扣掉自重和运动部分，才需要 URDF。** 举例：电机估计输出 4 Nm，当前姿态和运动模型需要 3 Nm，剩余 1 Nm 可能与外载有关，但也混有摩擦、参数误差和噪声。
 
-本脚本实际使用独立 python-can SocketCAN 监听，逐帧记录真实接收时间，避免 SDK 汇总缓存掩盖某一轴断帧。它复用 SDK 的换算规则：J1–J3 电流 A ×1.18125；J4–J6 ×0.95844。位置帧、力矩帧分别检查时间，不能拿旧力矩配新位置冒充新反馈。
+本脚本实际使用独立 python-can SocketCAN 监听，逐帧记录真实接收时间，避免 SDK 汇总缓存掩盖某一轴断帧。按 `piper_feedback.py` 中的标准版 Piper 参数，用电流 A × K × B × C 估算关节侧力矩。位置帧、力矩帧分别检查时间，不能拿旧力矩配新位置冒充新反馈。
 
 <a id="chain"></a>
 
@@ -117,19 +117,19 @@ target_power_mw = max_power_mw * min(1, excess / full_scale)
 1. 主臂角度增大表示张开。必须同方向至少 **3 个运动样本**、从首个运动样本起持续至少 **0.06 s**、累计位移至少 **0.2°**，才确认方向。单次跳变后停手不确认；反向运动会重建候选，超过 0.10 s 无有效运动会清候选。单步小于 0.02°不算运动，单步大于 20°或输入间隔超过 0.15 s 不累计。停手保留已确认方向。
 2. 张开和合拢都持续更新有符号力矩滤波；方向切换不清 `residual_nm`、`since`、`contact` 或当前功率，也不根据单次目标位置差判断张开。
 3. 力矩滤波时间常数为 **0.03 s**。超过有效死区持续 **0.02 s** 后建立负载状态；低于有效死区的 80% 才退出，减少门槛附近反复切换。基础死区仍为 **0.15 Nm**，运动余量不变；启动仍预热 **0.25 s**。
-4. 额外满量程从上一版建议的 1.0 Nm 缩小到 **0.35 Nm**，使同样负载产生更明显的阻尼。下式的 `L` 是力矩映射得到的阻尼增量，不是物理机械功率：
+4. 额外满量程从上一版建议的 1.0 Nm 缩小到 **0.30 Nm**，使同样负载产生更明显的阻尼。下式的 `L` 是力矩映射得到的阻尼增量，不是物理机械功率：
 
 ```text
-L = (max_power - base_power) * clip((abs(filtered_torque) - effective_deadzone) / 0.35, 0, 1)
+L = (max_power - base_power) * clip((abs(filtered_torque) - effective_deadzone) / 0.30, 0, 1)
 closing_target = base_power + L
 opening_target = base_power + min(opening_cap - base_power, 0.20 * L)
 ```
 
-默认基础功率 **20 mW**、合拢上限 **1200 mW**、张开上限 **240 mW**。静止滤波力矩 0.30 Nm 时，合拢目标约 **526 mW**，张开目标约 **121 mW**；静止达到约 0.50 Nm 时合拢满输出，张开目标封顶 240 mW。无负载时两种方向均趋近 20 mW，不再提供张开直接解锁策略；基础功率必须大于 0。
+默认基础功率 **20 mW**、合拢上限 **1500 mW**、张开上限 **240 mW**。静止滤波力矩 0.30 Nm 时，合拢目标约 **760 mW**，张开目标约 **168 mW**；静止达到约 0.45 Nm 时合拢满输出，张开目标封顶 240 mW。无负载时两种方向均趋近 20 mW，基础功率必须大于 0。
 
-两个方向都经过 **0.03 s** 功率滤波，上升限制 **3500 mW/s**、下降限制 **8000 mW/s**。30 Hz 正常更新下最多上升约 117 mW、下降约 267 mW；实际步长还受滤波限制。新鲜主臂输入确认张开后，可在等 CAN 前根据保留的负载估计先平滑减阻；这条预处理只减不增，与 CAN 后续计算共用输出时间戳，避免同一轮重复计算时间。缓存 CAN 帧不能提高输出；无效／过旧帧等保护仍允许立即清零。
+两个方向都经过 **0.03 s** 功率滤波，上升限制 **3500 mW/s**、下降限制 **8000 mW/s**。默认目标频率为 100 Hz，单次更新间隔为 10 ms 时最多上升 35 mW、下降 80 mW；实际步长还受滤波限制。新鲜主臂输入确认张开后，可在等 CAN 前根据保留的负载估计先平滑减阻；这条预处理只减不增，与 CAN 后续计算共用输出时间戳，避免同一轮重复计算时间。缓存 CAN 帧不能提高输出；无效／过旧帧等保护仍允许立即清零。
 
-七轴遥控继续发送当前目标，主臂张开仍控制从臂张开。被动阻尼不会主动推开任一设备。显式启用 HOLD 后，其全局保持和目标冻结仍优先，松手不等于解除 HOLD。`LIGHT_LOAD`／`HEAVY_LOAD` 只是负载判据，不是碰撞或接触传感器结论；这些默认值仍需实机标定。
+七轴遥控继续发送当前目标，主臂张开仍控制从臂张开。被动阻尼不会主动推开任一设备。启用 HOLD 后，根据所选模式冻结从臂夹爪目标或全部从臂目标。`LIGHT_LOAD`／`HEAVY_LOAD` 只是负载判据，不是碰撞或接触传感器结论；这些默认值仍需实机标定。
 
 <a id="run"></a>
 
@@ -146,6 +146,8 @@ python piper_feedback.py --part both --feedback-enable
 python piper_feedback.py --part gripper --feedback-enable
 # Six arm joints only
 python piper_feedback.py --part joints --feedback-enable
+# Enable gripper-only HOLD and keep the six arm joints following
+python piper_feedback.py --part gripper --feedback-enable --gripper-hold-enable
 # Explicitly enable global HOLD and target freezing
 python piper_feedback.py --part gripper --feedback-enable --hold-enable
 # Teleoperate and calculate ordinary damping without applying it
@@ -160,7 +162,7 @@ python piper_feedback.py --part both
 
 这满足“全部关节反馈”和“单单夹爪反馈”两种主要用法。`both` 的全部关节包含六个旋转关节和夹爪，共七轴。**选择 gripper 不等于只遥控夹爪：七轴遥控仍继续，整机七轴 CAN／使能检查也仍需要。** 所有依赖仍从文件开头导入。
 
-**HOLD 默认关闭**：只用 `--feedback-enable` 时，仅施加选中部位的普通阻尼，不运行堵转 HOLD 判定，不锁住其余主臂关节，也不冻结目标。要启用 HOLD，必须再加 `--hold-enable`；单独使用该参数而不加 `--feedback-enable` 会报错。
+**两种 HOLD 默认关闭。** 在 `--feedback-enable` 的基础上，用 `--gripper-hold-enable` 启用夹爪 HOLD，或用 `--hold-enable` 启用 RS 全轴堵转 HOLD。
 
 不加 `--feedback-enable` 只是不给主臂施加普通阻尼／HOLD，不是只读模式，仍会解锁主臂、复位主臂多圈计数并遥控从臂。运行前按原 SDK／固件流程使能从臂六轴和夹爪，并完成[连接设置](../../docs/README.zh.md#connect)。
 
@@ -168,16 +170,18 @@ python piper_feedback.py --part both
 
 ## ✋ HOLD 的作用
 
-以下 HOLD 流程仅在显式添加 `--hold-enable` 后运行，启用后的判据与 RS 对齐；默认不会进入。普通阻尼的意思是“负载越明显，主臂越难推动”；HOLD 的作用是“从臂持续跟不上时，保持主臂并冻结从臂目标，限制继续推进目标”。它不是同一个死区判据。
+使用 `--gripper-hold-enable` 时，`GripperHold` 用新鲜 CAN 帧计时。取整后的夹爪阻尼达到 1500 mW 并维持 1.5 秒后，锁定主臂舵机 ID 6，保持从臂夹爪目标，六个关节继续跟随。主臂夹爪沿张开方向移动三次，每次约 0.2° 即可解锁。合拢或单次角度读数跳变超过 0.5° 会清零计数。主臂短暂缺帧会清除手势进度，CAN 数据过期会解除夹爪锁定。此模式仍需实机验证。
+
+全轴堵转 HOLD 流程仅在显式添加 `--hold-enable` 后运行，启用后的判据与 RS 对齐；默认不会进入。普通阻尼的意思是“负载越明显，主臂越难推动”；HOLD 的作用是“从臂持续跟不上时，保持主臂并冻结从臂目标，限制继续推进目标”。它不是同一个死区判据。
 
 1. 对选中反馈轴，角差至少 20°且独立原始力矩负载比至少 0.35。
 2. 连续两个 0.5 s 窗口内，朝原目标前进没有超过 0.5°，且角差缩小不足 1°，才认为持续无明显进展。
 3. 任一选中轴触发，全部七个主臂舵机请求 1500 mW 保持，从臂继续维持冻结目标。
 4. 每个触发轴角差回到 8°以内并持续 0.4 s，才解除该轴触发；所有触发都解除后恢复普通阻尼。
 
-**只有显式启用 HOLD 后，即使是仅夹爪反馈，夹爪触发 HOLD 也会保持全部主臂关节。默认关闭时不会发生这种全局保持。** 保持期间改变主臂输入不会推进冻结目标；释放检查比较的是冻结目标与从臂实际位置，不是简单“松手就释放”。
+**使用 `--hold-enable` 时，即使选了 `--part gripper`，夹爪堵转也可锁定七个主臂舵机。** 保持期间改变主臂输入不会推进冻结目标；释放检查比较的是冻结目标与从臂实际位置，不是简单“松手就释放”。
 
-HOLD 不会关闭从臂电机，仍会重复发送冻结目标，从臂仍可能对障碍物施力；不是急停、卸力或经过认证的碰撞保护。主臂短暂缺帧只暂停新目标，保留已有 HOLD；超时退出后尝试解锁主臂。退出不自动从臂回零，也不关闭从臂使能。
+HOLD 不会关闭从臂电机，仍会重复发送冻结目标，从臂仍可能对障碍物施力；不是急停、卸力或经过认证的碰撞保护。主臂短暂缺帧会暂停新目标，全轴堵转 HOLD 持续到满足解锁条件或程序退出。主臂超时后程序退出并尝试解锁主臂。退出不自动从臂回零，也不关闭从臂使能。
 
 HOLD 函数与 RS 原逻辑的对应关系：
 
@@ -206,15 +210,16 @@ HOLD 函数与 RS 原逻辑的对应关系：
 | --- | --- | --- |
 | `--port` | /dev/ttyUSB0 | 主臂串口 |
 | `--can` | can0 | Piper 的 SocketCAN 接口 |
-| `--rate` | 30 Hz; 1–200 | 目标循环频率，不保证实时达到 |
+| `--rate` | 100 Hz; 1–200 | 目标循环频率，不保证实时达到 |
 | `--part` | both | both / gripper / joints；选择普通阻尼和 HOLD 触发轴 |
 | `--feedback-enable` | False | 实际施加普通阻尼；不加仍进行遥控 |
-| `--hold-enable` | False | 显式开启堵转 HOLD、七轴保持及目标冻结；需同时指定 `--feedback-enable` |
+| `--hold-enable` | False | 显式开启全轴堵转 HOLD 并冻结七轴目标，需同时启用反馈 |
+| `--gripper-hold-enable` | False | 夹爪 HOLD，需启用反馈、选择 `--part gripper` 或 `both`，且夹爪阻尼上限为 1500 mW |
 | `--arm-max-power-mw` | 1200; 400–1500 mW | 六关节普通阻尼上限 |
-| `--gripper-max-power-mw` | 1200; 400–1500 mW | 夹爪普通阻尼上限 |
+| `--gripper-max-power-mw` | 1500; 400–1500 mW | 夹爪普通阻尼上限 |
 | `--gripper-min-power-mw` | 20; >0, ≤ opening cap mW | 两种方向的基础阻尼 |
 | `--gripper-deadzone-nm` | .15; >0 Nm | 夹爪基础死区 |
-| `--gripper-full-scale-nm` | .35; >0 Nm | 超过死区后达到满功率的额外力矩 |
+| `--gripper-full-scale-nm` | .30; >0 Nm | 超过死区后达到满功率的额外力矩 |
 | `--gripper-rise-mw-s` | 3500; >0 mW/s | 夹爪阻尼上升限制 |
 | `--gripper-open-step-deg` | .2; >0° | 主臂方向切换累计位移 |
 | `--gripper-open-ratio` | .20; 0<value<1 | 张开时负载阻尼增量权重 |
@@ -229,15 +234,15 @@ HOLD 函数与 RS 原逻辑的对应关系：
 
 | 轴 | 基础死区 Nm | 速度余量 Nm | 额外满量程 Nm | 速度标尺 rad/s | 加速度系数 Nm/(rad/s²) |
 | --- | --- | --- | --- | --- | --- |
-| J1 / ID 0 | .70 | .15 | 1.00 | .25 | .04 |
-| J2 / ID 1 | 1.00 | .40 | 3.00 | .25 | .04 |
-| J3 / ID 2 | 1.00 | .60 | 5.00 | .25 | .04 |
-| J4 / ID 3 | .60 | .20 | 3.00 | .25 | .04 |
-| J5 / ID 4 | .35 | .15 | 1.00 | .25 | .04 |
-| J6 / ID 5 | .35 | .15 | 1.00 | .25 | .04 |
-| Gripper / ID 6 | .15 | .08 | .35 | .50 | .01 |
+| J1 / ID 0 | .50 | .15 | .50 | .25 | .04 |
+| J2 / ID 1 | .45 | .40 | 1.50 | .25 | .04 |
+| J3 / ID 2 | .50 | .60 | 2.50 | .25 | .04 |
+| J4 / ID 3 | .30 | .20 | 1.50 | .25 | .04 |
+| J5 / ID 4 | .175 | .15 | .50 | .25 | .04 |
+| J6 / ID 5 | .175 | .15 | .50 | .25 | .04 |
+| Gripper / ID 6 | .15 | .08 | .30 | .50 | .01 |
 
-主入口两路均传入 1200 mW 默认上限；源码中直接构造 `GripperFeedback()` 的独立默认值为 600 mW，**不代表主程序运行默认是 600**。`AxisDamping` 内部接受 1–1500 mW，但命令行入口限制为 400–1500 mW。
+主入口的普通阻尼上限默认为六关节 1200 mW、夹爪 1500 mW。`AxisDamping` 内部接受 1–1500 mW，但命令行入口限制为 400–1500 mW。
 
 ### 滤波与运动保护
 
@@ -270,6 +275,11 @@ HOLD 函数与 RS 原逻辑的对应关系：
 
 | 参数 | 值 | 作用 |
 | --- | --- | --- |
+| `GRIPPER_HOLD_THRESHOLD_MW` | 1500 mW | 取整后的夹爪阻尼触发门槛 |
+| `GRIPPER_HOLD_CONFIRM_S` | 1.5 s | 阻尼连续达到门槛的时间 |
+| `GRIPPER_HOLD_POWER_MW` | 1500 mW | 主臂舵机 ID 6 的锁定指令功率 |
+| `GRIPPER_HOLD_RELEASE_STEP_DEG` / `GRIPPER_HOLD_RELEASE_STEPS` | 0.2° / 3 | 解锁需要的张开步长和步数 |
+| `GRIPPER_HOLD_MAX_DELTA_DEG` | 0.5° | 单帧跳变超过此值清零解锁进度 |
 | HOLD_POWER_MW | 1500 mW | 保持全部七个主臂舵机 |
 | lock error | 20° | 目标与实际角差至少达到此值 |
 | minimum load ratio | .35 | 独立的原始力矩归一化通道 |
@@ -325,7 +335,7 @@ load_ratio = clip((filtered_abs_raw_torque - floor) / (reference - floor), 0, 1)
 | 夹爪指令力矩／控制码／置零 | 1000 raw = 1 Nm / 0x01 / 0 |
 | Piper ModeCtrl 参数 | ctrl_mode=0x01; move_mode=0x01; speed=100; is_mit_mode=0xAD |
 | 重力加速度 | 9.80665 m/s² |
-| J1–J3／J4–J6 电流系数 | 1.18125 / .95844 Nm/A |
+| J1–J3／J4–J6 关节侧力矩换算系数 | `1.18125 × 4 × 1`／`0.9576 × 1 × 0.813252` Nm/A |
 | 终端显示间隔 | .5 s |
 
 卸力指令的 `900` 是沿用现有脚本的 SDK 参数，不表示仍施加 900 mW 普通阻尼。所有实际功率为整数；零阻尼发送显式卸力。SDK 阻尼调用使用独立的 `set_damping()` 命令，不是发送一个带方向的关节力矩。

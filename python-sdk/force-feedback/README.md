@@ -91,7 +91,7 @@ tau_gripper_nm = gripper.gripper_state.grippers_effort / 1000.0
 
 Divide these SDK fields by 1000 to obtain Nm. **Reading drive feedback through the SDK does not require URDF. Subtracting arm self-weight and motion torque does.** For example, a 4 Nm drive estimate minus a 3 Nm model prediction leaves 1 Nm that may relate to external loading, but also includes friction, model error and noise.
 
-The actual script uses an independent python-can SocketCAN listener with per-frame reception timestamps so aggregate SDK caches cannot hide one stale axis. It follows the SDK conversion: J1–J3 current in A ×1.18125; J4–J6 ×0.95844. Position and torque frames have separate freshness checks.
+The actual script uses an independent python-can SocketCAN listener with per-frame reception timestamps so aggregate SDK caches cannot hide one stale axis. It estimates joint-side torque as current in A × K × B × C, using standard Piper constants from `piper_feedback.py`. Position and torque frames have separate freshness checks.
 
 <a id="chain"></a>
 
@@ -117,19 +117,19 @@ The gripper uses motor torque directly. `smooth-directional-v2` aims for early l
 1. Increasing leader angle means opening. Direction requires at least **3 moving samples** in the same direction, at least **0.06 s** since the first moving sample, and at least **0.2°** accumulated travel. A single step followed by a pause cannot confirm direction. Reversal restarts the candidate; more than 0.10 s without valid motion clears it. Steps below 0.02° do not count; steps above 20° or input gaps above 0.15 s do not accumulate. Pausing retains the confirmed direction.
 2. Both directions continuously update signed torque filtering. Switching does not clear `residual_nm`, `since`, `contact` or current power, and a single target-position difference no longer implies opening.
 3. Torque filtering uses **0.03 s**. Load state establishes after **0.02 s** continuously above the effective deadzone and clears below 80% of that deadzone, reducing threshold chatter. Base deadzone remains **0.15 Nm**, motion margins are unchanged, and startup warmup remains **0.25 s**.
-4. Excess full scale decreases from the previously suggested 1.0 Nm to **0.35 Nm**, producing more damping at the same load. `L` below is a mapped damping increment, not physical mechanical power:
+4. Excess full scale decreases from the previously suggested 1.0 Nm to **0.30 Nm**, producing more damping at the same load. `L` below is a mapped damping increment, not physical mechanical power:
 
 ```text
-L = (max_power - base_power) * clip((abs(filtered_torque) - effective_deadzone) / 0.35, 0, 1)
+L = (max_power - base_power) * clip((abs(filtered_torque) - effective_deadzone) / 0.30, 0, 1)
 closing_target = base_power + L
 opening_target = base_power + min(opening_cap - base_power, 0.20 * L)
 ```
 
-Defaults are **20 mW** baseline, **1200 mW** closing cap and **240 mW** opening cap. Stationary filtered torque 0.30 Nm produces about **526 mW** closing target and **121 mW** opening target. At approximately 0.50 Nm stationary torque, closing requests full output and opening caps at 240 mW. Both directions settle at 20 mW without load; opening no longer directly unlocks. Baseline must be positive.
+Defaults are **20 mW** baseline, **1500 mW** closing cap and **240 mW** opening cap. Stationary filtered torque 0.30 Nm produces about **760 mW** closing target and **168 mW** opening target. At approximately 0.45 Nm stationary torque, closing requests full output and opening caps at 240 mW. Both directions settle at 20 mW without load; baseline must be positive.
 
-Both directions use a **0.03 s** power filter, **3500 mW/s** rise limit and **8000 mW/s** fall limit. Normal 30 Hz updates allow at most about 117 mW rise or 267 mW fall; filtering further limits the actual step. Fresh confirmed opening intent can smoothly reduce damping using retained load before a CAN wait. This preprocessing only decreases output and shares the output timestamp with later CAN processing, avoiding duplicate elapsed time. Cached CAN frames cannot increase output; invalid/stale-data guards can still immediately clear output.
+Both directions use a **0.03 s** power filter, **3500 mW/s** rise limit and **8000 mW/s** fall limit. At the default 100 Hz target, a 10 ms update allows up to 35 mW rise or 80 mW fall; filtering further limits the actual step. Fresh confirmed opening intent can smoothly reduce damping using retained load before a CAN wait. This preprocessing only decreases output and shares the output timestamp with later CAN processing, avoiding duplicate elapsed time. Cached CAN frames cannot increase output; invalid/stale-data guards can still immediately clear output.
 
-Seven-axis teleoperation continues sending current targets, so leader opening still commands follower opening. Passive damping cannot actively open either device. Explicit HOLD still overrides this policy with global keeping and frozen targets; releasing your hand is not its release criterion. `LIGHT_LOAD` / `HEAVY_LOAD` are load indications, not collision or contact-sensor classifications. Defaults remain uncalibrated.
+Seven-axis teleoperation continues sending current targets, so leader opening still commands follower opening. Passive damping cannot actively open either device. The selected HOLD mode can freeze the follower gripper target or all follower targets. `LIGHT_LOAD` / `HEAVY_LOAD` are load indications, not collision or contact-sensor classifications. Defaults remain uncalibrated.
 
 <a id="run"></a>
 
@@ -146,6 +146,8 @@ python piper_feedback.py --part both --feedback-enable
 python piper_feedback.py --part gripper --feedback-enable
 # Six arm joints only
 python piper_feedback.py --part joints --feedback-enable
+# Enable gripper-only HOLD and keep the six arm joints following
+python piper_feedback.py --part gripper --feedback-enable --gripper-hold-enable
 # Explicitly enable global HOLD and target freezing
 python piper_feedback.py --part gripper --feedback-enable --hold-enable
 # Teleoperate and calculate ordinary damping without applying it
@@ -160,7 +162,7 @@ python piper_feedback.py --part both
 
 These cover the two main requested uses: all-joint feedback and gripper-only feedback. `both` includes six rotary joints plus the gripper, seven axes total. **Selecting gripper does not limit teleoperation to the gripper: all seven axes still move and require complete CAN/enable checks.** All dependencies are still imported at the file top.
 
-**HOLD is off by default**: `--feedback-enable` alone applies only selected ordinary damping, does not run stall HOLD detection, does not lock other leader joints, and does not freeze targets. Add `--hold-enable` to enable HOLD. Using that flag without `--feedback-enable` is rejected.
+**Both HOLD modes are off by default.** Use `--feedback-enable` with either `--gripper-hold-enable` for gripper HOLD or `--hold-enable` for RS global stall HOLD.
 
 Without `--feedback-enable`, the program omits leader damping/HOLD but is not read-only: it still unlocks the leader, resets leader multi-turn counts and teleoperates the follower. Enable all follower joints and its gripper through your existing SDK/firmware procedure, and complete [connection setup](../../docs/README.md#connect).
 
@@ -168,16 +170,18 @@ Without `--feedback-enable`, the program omits leader damping/HOLD but is not re
 
 ## ✋ What HOLD does
 
-The following HOLD flow runs only with explicit `--hold-enable`; its enabled criteria match RS. It cannot engage by default. Ordinary damping makes the leader harder to move as load becomes clearer. HOLD keeps the leader and freezes follower targets when the follower persistently cannot catch up, limiting further target advance. It is a separate criterion from the ordinary deadzone.
+With `--gripper-hold-enable`, `GripperHold` uses fresh CAN samples and locks leader servo 6 after rounded gripper damping stays at 1500 mW for 1.5 s. The follower gripper retains its target while the six arm joints follow. Three small opening steps of about 0.2° on the leader release the lock. Closing or a single gripper-angle reading jump greater than 0.5° resets the gesture count. A brief leader gap resets gesture progress, and stale CAN data clears gripper HOLD. This mode still needs hardware validation.
+
+The global stall HOLD flow runs only with explicit `--hold-enable`; its enabled criteria match RS. It cannot engage by default. Ordinary damping makes the leader harder to move as load becomes clearer. HOLD keeps the leader and freezes follower targets when the follower persistently cannot catch up, limiting further target advance. It is a separate criterion from the ordinary deadzone.
 
 1. A selected axis needs at least 20° angle error and an independent raw-torque load ratio of at least 0.35.
 2. Across two consecutive 0.5 s windows, progress toward the old target must not exceed 0.5° and error reduction must remain below 1°.
 3. Any selected-axis trigger requests 1500 mW hold on all seven leader servos; the follower continues maintaining its frozen target.
 4. Each trigger clears only after its error stays within 8° for 0.4 s. Ordinary damping resumes after every trigger clears.
 
-**Only when HOLD is explicitly enabled, a gripper HOLD trigger keeps all leader joints, even in gripper-only feedback. This global hold cannot occur under the default disabled setting.** Changing leader input during HOLD does not advance the frozen target. Release checks the frozen target against actual follower position; simply letting go does not necessarily release it.
+**With `--hold-enable`, a gripper stall can lock all seven leader servos, even with `--part gripper`.** Changing leader input during HOLD does not advance the frozen target. Release checks the frozen target against actual follower position; simply letting go does not necessarily release it.
 
-HOLD does not disable follower motors. Frozen targets continue being sent, so contact force may remain. It is not an emergency stop, unloading action or certified collision protection. A short leader gap pauses new targets and retains HOLD; timeout exits and attempts leader unlock. Exit neither homes nor disables the follower.
+HOLD does not disable follower motors. Frozen targets continue being sent, so contact force may remain. It is not an emergency stop, unloading action or certified collision protection. A short leader gap pauses new targets. Global stall HOLD remains latched until its release conditions are met or the script exits. A leader timeout exits and attempts leader unlock. Exit neither homes nor disables the follower.
 
 HOLD functions and their RS counterparts:
 
@@ -206,15 +210,16 @@ Power is printed every 0.5 s, so intermediate smoothing may not appear. `gripper
 | --- | --- | --- |
 | `--port` | /dev/ttyUSB0 | Leader serial port |
 | `--can` | can0 | Piper SocketCAN interface |
-| `--rate` | 30 Hz; 1–200 | Target loop rate; not a real-time guarantee |
+| `--rate` | 100 Hz; 1–200 | Target loop rate; not a real-time guarantee |
 | `--part` | both | both / gripper / joints; selects damping and HOLD trigger axes |
 | `--feedback-enable` | False | Apply ordinary damping; omitted still teleoperates |
-| `--hold-enable` | False | Opt into stall HOLD, seven-axis keeping and target freezing; requires `--feedback-enable` |
+| `--hold-enable` | False | Opt into global stall HOLD and seven-axis target freezing; requires `--feedback-enable` |
+| `--gripper-hold-enable` | False | Opt into gripper HOLD with `--part gripper` or `both`; requires feedback and a 1500 mW gripper cap |
 | `--arm-max-power-mw` | 1200; 400–1500 mW | Ordinary arm damping cap |
-| `--gripper-max-power-mw` | 1200; 400–1500 mW | Ordinary gripper damping cap |
+| `--gripper-max-power-mw` | 1500; 400–1500 mW | Ordinary gripper damping cap |
 | `--gripper-min-power-mw` | 20; >0, ≤ opening cap mW | Baseline in both directions |
 | `--gripper-deadzone-nm` | .15; >0 Nm | Gripper base deadzone |
-| `--gripper-full-scale-nm` | .35; >0 Nm | Excess torque for full output |
+| `--gripper-full-scale-nm` | .30; >0 Nm | Excess torque for full output |
 | `--gripper-rise-mw-s` | 3500; >0 mW/s | Gripper damping rise limit |
 | `--gripper-open-step-deg` | .2; >0° | Accumulated leader movement for direction switching |
 | `--gripper-open-ratio` | .20; 0<value<1 | Opening load-increment weight |
@@ -229,15 +234,15 @@ Power is printed every 0.5 s, so intermediate smoothing may not appear. `gripper
 
 | Axis | Base deadzone Nm | Moving margin Nm | Excess full scale Nm | Motion scale rad/s | Acceleration coefficient Nm/(rad/s²) |
 | --- | --- | --- | --- | --- | --- |
-| J1 / ID 0 | .70 | .15 | 1.00 | .25 | .04 |
-| J2 / ID 1 | 1.00 | .40 | 3.00 | .25 | .04 |
-| J3 / ID 2 | 1.00 | .60 | 5.00 | .25 | .04 |
-| J4 / ID 3 | .60 | .20 | 3.00 | .25 | .04 |
-| J5 / ID 4 | .35 | .15 | 1.00 | .25 | .04 |
-| J6 / ID 5 | .35 | .15 | 1.00 | .25 | .04 |
-| Gripper / ID 6 | .15 | .08 | .35 | .50 | .01 |
+| J1 / ID 0 | .50 | .15 | .50 | .25 | .04 |
+| J2 / ID 1 | .45 | .40 | 1.50 | .25 | .04 |
+| J3 / ID 2 | .50 | .60 | 2.50 | .25 | .04 |
+| J4 / ID 3 | .30 | .20 | 1.50 | .25 | .04 |
+| J5 / ID 4 | .175 | .15 | .50 | .25 | .04 |
+| J6 / ID 5 | .175 | .15 | .50 | .25 | .04 |
+| Gripper / ID 6 | .15 | .08 | .30 | .50 | .01 |
 
-The launcher explicitly supplies 1200 mW to both paths. Directly constructing `GripperFeedback()` defaults to 600 mW; **that is not the launcher default**. Internally `AxisDamping` accepts 1–1500 mW, while CLI caps are restricted to 400–1500 mW.
+The launcher defaults to 1200 mW for arm joints and 1500 mW for the gripper. Internally `AxisDamping` accepts 1–1500 mW, while CLI caps are restricted to 400–1500 mW.
 
 ### Filtering and motion guards
 
@@ -270,6 +275,11 @@ The launcher enables the near-home policy: both J2/J3 below 3° suppress J2–J5
 
 | Parameter | Value | Purpose |
 | --- | --- | --- |
+| `GRIPPER_HOLD_THRESHOLD_MW` | 1500 mW | Rounded damping threshold for gripper HOLD |
+| `GRIPPER_HOLD_CONFIRM_S` | 1.5 s | Continuous time at threshold |
+| `GRIPPER_HOLD_POWER_MW` | 1500 mW | Lock command power for leader servo 6 |
+| `GRIPPER_HOLD_RELEASE_STEP_DEG` / `GRIPPER_HOLD_RELEASE_STEPS` | 0.2° / 3 | Small opening steps to release |
+| `GRIPPER_HOLD_MAX_DELTA_DEG` | 0.5° | A larger one-sample jump resets release progress |
 | HOLD_POWER_MW | 1500 mW | Hold all seven leader servos |
 | lock error | 20° | At least this target/actual error |
 | minimum load ratio | .35 | Independent normalized raw-torque channel |
@@ -325,7 +335,7 @@ load_ratio = clip((filtered_abs_raw_torque - floor) / (reference - floor), 0, 1)
 | Gripper command effort / code / zero | 1000 raw = 1 Nm / 0x01 / 0 |
 | Piper ModeCtrl arguments | ctrl_mode=0x01; move_mode=0x01; speed=100; is_mit_mode=0xAD |
 | Gravity magnitude | 9.80665 m/s² |
-| J1–J3 / J4–J6 current coefficient | 1.18125 / .95844 Nm/A |
+| J1–J3 / J4–J6 joint-side torque coefficient | `1.18125 × 4 × 1` / `0.9576 × 1 × 0.813252` Nm/A |
 | Terminal display interval | .5 s |
 
 The unlock argument `900` follows the existing SDK usage; it does not mean ordinary damping remains at 900 mW. Actual power arguments are integers and zero damping sends explicit unlock. SDK damping uses `set_damping()`, not a signed joint-torque command.

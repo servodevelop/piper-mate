@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiPER-Mate · 力反馈监控</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #101719;
+    --panel: #172124;
+    --line: #304145;
+    --text: #e5efed;
+    --muted: #a7b9ba;
+    --signal: #82e6bd;
+    --filter: #a5bbff;
+    --warning: #ffc37c;
+    font-family: system-ui, "Noto Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--text); background: var(--bg); }
+  main { max-width: 1220px; padding: clamp(20px, 5vw, 64px) clamp(16px, 4vw, 44px); margin: auto; }
+  header, .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 4px 0 0; font-size: clamp(1.8rem, 4vw, 2.75rem); }
+  h2 { font-size: 1.18rem; margin: 0; }
+  .product { color: var(--signal); font: 600 .875rem ui-monospace, monospace; letter-spacing: .13em; }
+  .connection { display: flex; align-items: center; gap: 9px; color: var(--warning); }
+  .connection::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+  .connection[data-live=true] { color: var(--signal); }
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 1px;
+    padding: 1px; margin: 24px 0 18px; background: var(--line); border-radius: 10px; overflow: hidden; }
+  .summary div { padding: 14px 16px; background: var(--panel); }
+  dt, thead, .muted { color: var(--muted); }
+  dt, .muted, th { font-size: .875rem; }
+  dd { margin: 6px 0 0; font-weight: 600; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 18px; overflow: hidden; }
+  .section-head { padding: 17px 18px; }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; min-width: 840px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 11px 14px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  tr > :first-child { text-align: left; }
+  tbody th { color: var(--text); }
+  td:nth-child(5) { color: var(--filter); }
+  td:nth-child(7) { color: var(--signal); }
+  .note { padding: 12px 18px; margin: 0; border-top: 1px solid var(--line); line-height: 1.6; }
+  select { padding: 6px 10px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; font: inherit; }
+  label { display: flex; align-items: center; gap: 9px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 0 18px; font-size: .875rem; }
+  .legend span::before { content: ""; display: inline-block; vertical-align: middle; width: 14px; height: 2px; margin-right: 6px; background: currentColor; }
+  .torque { color: var(--signal); }
+  .filtered { color: var(--filter); }
+  .threshold { color: var(--warning); }
+  canvas { width: 100%; height: 212px; display: block; margin: 8px 0 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="product">PIPER-MATE</div><h1>力反馈监控</h1></div>
+    <div class="connection" id="connection" role="status">正在连接</div>
+  </header>
+
+  <dl class="summary">
+    <div><dt>控制状态</dt><dd id="control">—</dd></div>
+    <div><dt>主臂串口</dt><dd id="leader">—</dd></div>
+    <div><dt>阻尼下发</dt><dd id="feedback">—</dd></div>
+    <div><dt>夹爪反馈</dt><dd id="gripper">—</dd></div>
+    <div><dt>快照时效</dt><dd id="age">—</dd></div>
+  </dl>
+
+  <section class="panel" aria-labelledby="axes-title">
+    <div class="section-head">
+      <h2 id="axes-title">七轴实时数据</h2>
+      <span class="muted">关节 ° · 夹爪 mm</span>
+    </div>
+    <div class="table-scroll" tabindex="0" aria-label="七轴实时数据表">
+      <table>
+        <thead><tr>
+          <th scope="col">轴</th><th scope="col">目标位置</th><th scope="col">实际位置</th>
+          <th scope="col">力矩 (Nm)</th><th scope="col">滤波残差 (Nm)</th>
+          <th scope="col">死区 (Nm)</th><th scope="col">计算阻尼 (mW)</th>
+          <th scope="col">最近下发 (mW)</th><th scope="col">帧龄 (ms)</th>
+        </tr></thead>
+        <tbody id="axes"></tbody>
+      </table>
+    </div>
+    <p class="muted note">关节力矩由电流换算。滤波残差用于估计负载。目标位置和最近下发显示脚本最后一次发送的数值。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="chart-title">
+    <div class="section-head">
+      <h2 id="chart-title">力矩趋势 · 最近 20 秒</h2>
+      <label>选择轴 <select id="chart-axis"></select></label>
+    </div>
+    <div class="legend">
+      <span class="torque">力矩</span><span class="filtered">滤波残差</span><span class="threshold">± 死区</span>
+    </div>
+    <canvas id="chart" role="img" aria-label="力矩、滤波残差和死区的最近 20 秒趋势"></canvas>
+  </section>
+</main>
+
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const labels = ["J1", "J2", "J3", "J4", "J5", "J6", "夹爪"];
+const columns = [
+  ["target", 2], ["actual", 2], ["torque_nm", 3], ["filtered_nm", 3],
+  ["deadzone_nm", 3], ["computed_mw", 0], ["written_mw", 0], ["age_ms", 0],
+];
+const rows = labels.map((label, index) => {
+  const row = byId("axes").insertRow();
+  const heading = document.createElement("th");
+  heading.scope = "row";
+  heading.textContent = label;
+  row.appendChild(heading);
+  byId("chart-axis").add(new Option(label, index, false, index === 6));
+  return columns.map(() => row.insertCell());
+});
+const history = [];
+const durationMs = 20000;
+const canvas = byId("chart");
+const context = canvas.getContext("2d");
+const format = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : "—";
+let lastSampleTime = -Infinity;
+
+function drawChart() {
+  const now = performance.now();
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!width || !height) return;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const axis = Number(byId("chart-axis").value);
+  while (history.length && history[0].time < now - durationMs) history.shift();
+  const traces = [
+    ["#82e6bd", data => data.torque_nm, []],
+    ["#a5bbff", data => data.filtered_nm, []],
+    ["#ffc37c", data => data.deadzone_nm, [4, 4]],
+    ["#ffc37c", data => data.deadzone_nm == null ? null : -data.deadzone_nm, [4, 4]],
+  ];
+  let range = .25;
+  for (const point of history) {
+    for (const [, getValue] of traces) {
+      const value = getValue(point.axes[axis]);
+      if (Number.isFinite(value)) range = Math.max(range, Math.abs(value));
+    }
+  }
+  range = Math.ceil(range * 4) / 4;
+  const left = 67, right = width - 18, top = 23, bottom = height - 28;
+  const x = time => right - (now - time) / durationMs * (right - left);
+  const y = value => top + (1 - value / range) / 2 * (bottom - top);
+  context.font = "12px ui-monospace, monospace";
+  context.fillStyle = "#a7b9ba";
+  context.strokeStyle = "#304145";
+  context.textAlign = "right";
+  for (const value of [range, range / 2, 0, -range / 2, -range]) {
+    const level = y(value);
+    context.fillText(value.toFixed(2), left - 9, level + 4);
+    context.beginPath();
+    context.moveTo(left, level);
+    context.lineTo(right, level);
+    context.stroke();
+  }
+  context.fillText("Nm", left - 9, 13);
+  context.textAlign = "center";
+  for (const seconds of [20, 15, 10, 5, 0]) {
+    context.fillText(seconds ? `-${seconds}s` : "现在", x(now - seconds * 1000), height - 7);
+  }
+  for (const [color, getValue, dash] of traces) {
+    context.strokeStyle = color;
+    context.setLineDash(dash);
+    context.lineWidth = 1.6;
+    context.beginPath();
+    let previous = -Infinity;
+    for (const point of history) {
+      const value = getValue(point.axes[axis]);
+      if (!Number.isFinite(value)) {
+        previous = -Infinity;
+        continue;
+      }
+      if (point.time - previous > 500) context.moveTo(x(point.time), y(value));
+      else context.lineTo(x(point.time), y(value));
+      previous = point.time;
+    }
+    context.stroke();
+  }
+}
+
+function render(message) {
+  const badge = byId("connection");
+  const live = Boolean(message?.sample && message.age_ms <= 500);
+  badge.dataset.live = live;
+  const status = !message ? "连接中断" : !message.sample ? "等待首帧"
+    : !live ? "数据已过期" : message.demo ? "模拟数据" : "实机实时数据";
+  if (badge.textContent !== status) badge.textContent = status;
+  const sample = live ? message.sample : null;
+  let control = "—";
+  if (sample?.holding) control = "全轴 HOLD";
+  else if (sample?.gripper_holding) control = "夹爪 HOLD";
+  else if (message?.demo && sample) control = "演示";
+  else if (sample && !sample.leader_ready) control = "跟随暂停";
+  else if (sample) control = sample.estimator_fresh ? "正常跟随" : "反馈样本过期";
+  byId("control").textContent = control;
+  byId("leader").textContent = sample ? (sample.leader_ready ? "正常" : "暂缺帧") : "—";
+  byId("feedback").textContent = sample ? (sample.feedback_enabled ? "已开启" : "关闭") : "—";
+  const direction = sample?.gripper_opening == null ? "" : sample.gripper_opening ? " · 张开侧" : " · 夹紧侧";
+  byId("gripper").textContent = sample?.gripper_state ? sample.gripper_state + direction : "—";
+  byId("age").textContent = message?.age_ms == null ? "—" : `${format(message.age_ms, 0)} ms`;
+  rows.forEach((cells, index) => {
+    const data = sample?.axes[index];
+    cells.forEach((cell, col) => {
+      const [key, digits] = columns[col];
+      cell.textContent = format(data?.[key], digits);
+    });
+  });
+  if (sample) {
+    const time = performance.now() - message.age_ms;
+    if (time - lastSampleTime >= 50) {
+      history.push({time, axes: sample.axes});
+      lastSampleTime = time;
+    }
+  }
+  drawChart();
+}
+
+async function poll() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 750);
+  const start = performance.now();
+  try {
+    const response = await fetch("/api/feedback", {cache: "no-store", signal: controller.signal});
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    render(await response.json());
+  } catch {
+    render(null);
+  } finally {
+    clearTimeout(timeout);
+    setTimeout(poll, Math.max(0, 100 - (performance.now() - start)));
+  }
+}
+byId("chart-axis").addEventListener("change", drawChart);
+window.addEventListener("resize", drawChart);
+render({sample: null, age_ms: null});
+poll();
+</script>
+</body>
+</html>

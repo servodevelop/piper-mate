@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Standalone Piper teleoperation with gripper-only damping.
 
-Run: python piper_gripper_feedback.py --feedback-enable
-Without the flag, teleoperation continues but damping is not applied.
-All seven axes follow the leader; only leader servo 6 receives damping.
-No URDF or global HOLD. Do not run another controller on the same port.
+Run: python piper_gripper_feedback.py --feedback-enable [--hold-enable]
+Without --feedback-enable, teleoperation runs without damping.
+Only leader gripper servo 6 receives damping and optional HOLD.
+Do not run another controller on the same port.
 Enable the follower beforehand. Hardware feel remains uncalibrated."""
 import argparse
 from dataclasses import dataclass
@@ -46,6 +46,12 @@ GRIPPER_DIRECTION_GAP_S = .10  # Discard pending direction after this motion gap
 GRIPPER_TORQUE_FILTER_S = .03  # Torque low-pass time constant (s).
 GRIPPER_CONTACT_CONFIRM_S = .02  # Continuous excess confirmation (s), not collision detection.
 GRIPPER_POWER_FILTER_S = .03  # Output power low-pass time constant (s).
+GRIPPER_HOLD_THRESHOLD_MW = 1500  # Minimum rounded damping command for HOLD (mW).
+GRIPPER_HOLD_CONFIRM_S = 1.5  # Continuous high damping required to lock (s).
+GRIPPER_HOLD_POWER_MW = 1500  # Servo power parameter in lock mode (mW).
+GRIPPER_HOLD_RELEASE_STEP_DEG = .2  # Opening travel per release step (deg).
+GRIPPER_HOLD_RELEASE_STEPS = 3
+GRIPPER_HOLD_MAX_DELTA_DEG = .5  # Reject larger jumps in an opening gesture (deg).
 
 JOINT_SIGNS = [-1., 1., 1., -1., 1., -1.]  # J1..J6 leader-to-follower direction mapping.
 
@@ -308,6 +314,65 @@ class GripperFeedback:
         return self.power < previous
 
 
+class GripperHold:
+    """Latch the follower target and detect a small opening gesture on the leader."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.held_angle = self.high_since = self.last_sample = None
+        self.last_angle = self.last_leader_time = None
+        self.release_steps = 0
+        self.release_travel = 0.
+
+    def update(self, angle, power, sample_time, now):
+        """Use fresh CAN samples to lock and fresh leader angles to release."""
+        if power == 0 or not -.02 <= now - sample_time <= SOURCE_AGE_S:
+            self.reset()
+            return
+        if angle is None:
+            self.high_since = self.last_sample = None
+            self.last_angle = self.last_leader_time = None
+            self.release_steps = 0
+            self.release_travel = 0.
+            return
+
+        previous_angle, previous_time = self.last_angle, self.last_leader_time
+        self.last_angle, self.last_leader_time = angle, now
+        if self.held_angle is not None:
+            delta = angle - previous_angle if previous_angle is not None else 0.
+            if (previous_time is None or now - previous_time > SOURCE_AGE_S
+                    or delta < -GRIPPER_MOTION_EPS_DEG
+                    or delta > GRIPPER_HOLD_MAX_DELTA_DEG):
+                self.release_steps = 0
+                self.release_travel = 0.
+            elif delta >= GRIPPER_MOTION_EPS_DEG:
+                self.release_travel += delta
+                if self.release_travel + 1e-9 >= GRIPPER_HOLD_RELEASE_STEP_DEG:
+                    self.release_steps += 1
+                    self.release_travel = 0.
+                    if self.release_steps >= GRIPPER_HOLD_RELEASE_STEPS:
+                        self.reset()
+            return
+
+        # The SDK command uses integer mW, so a filtered value near the cap can qualify.
+        high_power = round(power) >= GRIPPER_HOLD_THRESHOLD_MW
+        if (not high_power or previous_time is None
+                or now - previous_time > SOURCE_AGE_S):
+            self.high_since = None
+        if self.last_sample is not None and sample_time <= self.last_sample:
+            return
+        if self.last_sample is None or sample_time - self.last_sample > SOURCE_AGE_S:
+            self.high_since = None
+        self.last_sample = sample_time
+        if high_power:
+            if self.high_since is None:
+                self.high_since = sample_time
+            if sample_time - self.high_since + 1e-9 >= GRIPPER_HOLD_CONFIRM_S:
+                self.held_angle = angle
+
+
 # 3. Read leader -> send targets -> read load -> calculate -> apply damping
 def main(argv=None):
     """Connect devices, run teleoperation and damping, then release and close on exit."""
@@ -317,11 +382,16 @@ def main(argv=None):
     parser.add_argument('--rate', type=float, default=DEFAULT_RATE_HZ)
 
     parser.add_argument('--feedback-enable', action='store_true')
+    parser.add_argument('--hold-enable', action='store_true',
+                        help='Enable gripper HOLD; requires --feedback-enable')
     args = parser.parse_args(argv)
     if not math.isfinite(args.rate) or not 1 <= args.rate <= 200:
         parser.error('--rate must be within 1..200 Hz')
+    if args.hold_enable and not args.feedback_enable:
+        parser.error('--hold-enable requires --feedback-enable')
 
     feedback, reader = GripperFeedback(), CANFeedback()
+    hold = GripperHold() if args.hold_enable else None
     leader = piper = output = bus = checked_tx = None
     gap_since = None
     try:
@@ -349,7 +419,7 @@ def main(argv=None):
                     raise
                 time.sleep(.005)
         print(f'七轴遥控，仅夹爪阻尼；实际输出={args.feedback_enable}；{GRIPPER_PROFILE}')
-        print('不包含HOLD；参数未实机标定；Ctrl+C退出。')
+        print(f'夹爪HOLD启用={args.hold_enable}；参数未实机标定；Ctrl+C退出。')
         shown = 0.
         while True:
             begin = time.monotonic()
@@ -360,8 +430,10 @@ def main(argv=None):
             after_read = time.monotonic()
             if gap_since is not None and after_read - gap_since >= LEADER_TIMEOUT_S:
                 raise FeedbackError('Late leader sample rejected')
+            held_angle = None if hold is None else hold.held_angle
             if angles is not None and feedback.update_leader_intent(angles[6], after_read):
-                output.apply(feedback.power, after_read)
+                if held_angle is None:
+                    output.apply(feedback.power, after_read)
             snapshot = reader.checked_snapshot(bus)
             now = time.monotonic()
             if angles is None:
@@ -371,16 +443,27 @@ def main(argv=None):
                     raise FeedbackError('Leader missing for 0.25 s')
             else:
                 gap_since = None
-                # 2. Preserve seven-axis teleoperation, including follower opening.
-                send_follower(piper, map_leader(angles))
+                # 2. Keep arm joints following while HOLD freezes the gripper target.
+                target = map_leader(angles)
+                if held_angle is not None:
+                    target[6] = held_angle
+                send_follower(piper, target)
                 snapshot = reader.checked_snapshot(bus)
                 now = time.monotonic()
             angle = None if angles is None else angles[6]
             # 3. Process fresh load and send damping only to leader servo 6.
             power = feedback.step(snapshot, angle, now)
-            output.apply(power, now)
+            if hold is not None:
+                hold.update(angle, power, snapshot.position_times[6], now)
+            holding = hold is not None and hold.held_angle is not None
+            if holding:
+                power = GRIPPER_HOLD_POWER_MW
+            elif held_angle is not None:
+                power = 0.  # Explicitly release the servo before resuming damping.
+            output.apply(power, now, holding=holding)
             if now - shown >= .5:
-                print(f'{feedback.state} raw_Nm={snapshot.torque[6]:.3f} '
+                state = 'HOLD' if holding else feedback.state
+                print(f'{state} raw_Nm={snapshot.torque[6]:.3f} '
                       f'filtered_Nm={feedback.residual_nm:.3f} deadzone_Nm={feedback.deadzone_nm:.3f} '
                       f'target_mW={feedback.target_power:.0f} output_mW={power:.0f}')
                 shown = now
@@ -416,22 +499,24 @@ class GripperOutput:
         self.servo, self.enabled = servo, enabled
         self.sent = None
 
-    def apply(self, power, now):
-        """Send power in mW; zero explicitly unlocks and now is monotonic seconds."""
+    def apply(self, power, now, *, holding=False):
+        """Send damping, lock, or explicit release to the leader gripper servo."""
         if not self.enabled:
             return
         if not math.isfinite(power) or not 0 <= power <= 1500:
             raise ValueError('Invalid damping power')
         value = round(power)
-        mode = 'unlock' if value == 0 else 'damping'
+        mode = 'lock' if holding else 'unlock' if value == 0 else 'damping'
 
         # 900 belongs to the unlock command; it is not a damping target.
-        argument = 900 if value == 0 else value
+        argument = 900 if mode == 'unlock' else value
         old = self.sent
 
         # Send on a mode change, >=10 mW change, or 0.5 s refresh.
         if old is None or old[0] != mode or abs(old[1]-argument) >= 10 or now-old[2] >= .5:
-            if value == 0:
+            if holding:
+                self.servo.stop_on_control_mode(6, method=0x11, power=argument)
+            elif value == 0:
                 self.servo.stop_on_control_mode(6, method=0x10, power=900)
             else:
                 self.servo.set_damping(6, power=value)
