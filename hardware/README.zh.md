@@ -1,73 +1,112 @@
 # PiPER-Mate 硬件资料
 
-[← PiPER-Mate](../README.zh.md)　|　<sub>[English](README.md) / **简体中文**</sub>
+[← PiPER-Mate](../README.zh.md)　|　🌐 [English](README.md) / **简体中文**
 
 <p align="center">
-  <a href="images/piper-mate-main-image-01.webp"><img src="images/piper-mate-main-image-01.webp" alt="PiPER-Mate 产品图 1" width="15%"></a>
-  <a href="images/piper-mate-main-image-02.webp"><img src="images/piper-mate-main-image-02.webp" alt="PiPER-Mate 产品图 2" width="15%"></a>
-  <a href="images/piper-mate-main-image-03.webp"><img src="images/piper-mate-main-image-03.webp" alt="PiPER-Mate 产品图 3" width="15%"></a>
-  <a href="images/piper-mate-main-image-04.webp"><img src="images/piper-mate-main-image-04.webp" alt="PiPER-Mate 产品图 4" width="15%"></a>
-  <a href="images/piper-mate-main-image-05.webp"><img src="images/piper-mate-main-image-05.webp" alt="PiPER-Mate 产品图 5" width="15%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-01.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-01.webp" alt="PiPER-Mate view 1" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-02.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-02.webp" alt="PiPER-Mate view 2" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-03.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-03.webp" alt="PiPER-Mate view 3" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-04.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-04.webp" alt="PiPER-Mate view 4" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-05.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-05.webp" alt="PiPER-Mate view 5" width="18%"></a>
 </p>
 
 **本页导航：**
 
 - [📂 下载资料](#resources)
-- [📋 物料清单](#bill-of-materials)
-- [🔢 关节与舵机 ID 对照](../docs/specifications.zh.md#joint-ids-and-names)
+- [🔧 规格与指令限位](#specifications)
+- [📋 装配 BOM](#bill-of-materials)
+- [🖨️ 打印项目](#printing)
+- [📐 尺寸图](#dimensions)
 
 <a id="resources"></a>
 
-## 下载资料
+## 📂 下载资料
 
-| 目录 | 说明 | 状态 |
+| 资料 | 文件 | 用途／状态 |
 | --- | --- | --- |
-| [step/](step/) | [整机装配 STEP](step/piper-mate.step) | ✅ 完整 |
-| [3mf/](3mf/) | 3D 打印文件（3MF） | — 待提供 |
-| [drawings/](drawings/) | PDF 与 DWG 尺寸图 | ✅ 完整 |
+| 整机模型 | [piper-mate.step](step/assembly/piper-mate.step) | 通用 CAD 参考；与各零件的版本对应关系尚未验证 |
+| 零件模型 | [step/parts/](step/parts/) | 12 个 STEP 文件；BOM 中的零件名称可直接打开模型 |
+| 打印项目 | [printing/3mf/](printing/3mf/) | 原发布配置与 09-01 参考配置；差异见下文 |
+| 尺寸图 | [PDF](drawings/piper-mate.pdf) · [DWG](drawings/piper-mate.dwg) | 图纸日期 2026-08-14；不包含装配顺序 |
+| 可编辑源文件 | [SolidWorks ZIP](cad-source/piper-mate-solidworks.zip) | 20 个原生文件，保留原文件名；未在 SolidWorks 中验证装配依赖 |
+| 制作准备 | [装配与打印指南](assembly-guide/README.zh.md) | 制作前的资料选择和核对；完整装配教程待补 |
 
-装配 STEP 为通用 CAD 参考，基于 2026-10-27 发布文件夹。
+原生文件包保留不同零件名称，以免破坏可能存在的装配引用。跨软件使用请优先从 STEP 开始；该源文件包尚不是经过验证的 Pack and Go 导出。未收录备份和渲染会话文件。
 
-装配设计树把打印件归入 `3D Printed Parts (11)`，七个舵机归入 `Servos (7)`；舵机名称为 `J1-ID0-RP6-U15H-M` 至 `J7-ID6-RP6-U15H-M (Handle)`。打印件名称为 `piper-mate-base`、`piper-mate-link 1`–`5`、`piper-mate-handle`、`piper-mate-finger-ring-right`／`left`，UC-01 转接板盖板与底座也在此组。
+<a id="specifications"></a>
+
+## 🔧 规格与指令限位
+
+| 规格 | PiPER-Mate 主臂 |
+| --- | --- |
+| 臂展／自由度 | 400 mm／6 个手臂关节 + 1 个手柄输入 |
+| 关节舵机 | RP6-U15H-M × 7（装配 BOM） |
+| 位置检测 | 12-bit 绝对值编码器 |
+| 通信 | UART 总线、UC-01 USB 接口；示例波特率 1,000,000 |
+| 主臂电源 | 12 V、3 A、DC5521 |
+| 机械臂重量 | 500 g（商品规格） |
+| 从臂连接 | AgileX PiPER 经 USB 转 CAN 连接，1 Mbit/s |
+
+[商品规格](https://fashionstar.com.hk/store/product/robot-arm-piper-mate/)的关节编号从 0 开始，下表与软件从 1 开始的关节名称对应。机械行程与从臂指令限位用途不同。
+
+| 舵机 ID／关节 | 产品机械行程 | Python／LeRobot 从臂指令限幅 | 方向 |
+| --- | --- | --- | --- |
+| 0 / joint1 | −154° 至 +154° | −150° 至 +150° | 反向 |
+| 1 / joint2 | 0° 至 195° | 0° 至 180° | 正向 |
+| 2 / joint3 | −175° 至 0° | −170° 至 0° | 正向 |
+| 3 / joint4 | −102° 至 +102° | −100° 至 +100° | 反向 |
+| 4 / joint5 | −142° 至 +142° | −70° 至 +70° | 正向 |
+| 5 / joint6 | −120° 至 +120° | −120° 至 +120° | 反向 |
+
+依据：[Python 映射](../python-sdk/piper_pipermate.py)和 [LeRobot 映射](../lerobot/lerobot_teleoperator_pipermate/lerobot_teleoperator_pipermate/config_starai_pipermate.py)。各软件路径对手柄输入的换算不同，请参阅对应指南。未核对从臂前，不要将软件限位扩大至主臂机械行程。
 
 <a id="bill-of-materials"></a>
 
-## 物料清单
+## 📋 装配 BOM
 
-BOM 共 **21 项装机物料**，舵机置于首行。打印件的“型号 / 规格”栏使用统一的零件标识。
+以下 **19 个装机物料条目**保留装配 BOM 中的型号、数量和连接线方向，舵机置于首行。打印零件文件名与下表一致，描述列保留原 BOM 标识。
 
-3MF 打印文件将放在 [3mf/](3mf/)，目前待提供。本表不记录打印参数；层高、壁数和填充率应根据打印机与耗材选择。
+| 序号 | 名称 | 图片 | 规格／描述 | 数量 | 备注 |
+| :---: | --- | :---: | --- | :---: | --- |
+| 1 | RP6-U15H-M | 待补 | 空心杯 UART 总线舵机 | 7 | 六个手臂关节＋手柄输入 |
+| 2 | [base](step/parts/base.step) | 待补 | PLA；Piper mate_ID0 | 1 | 底座 |
+| 3 | [link1](step/parts/link1.step) | 待补 | PLA；Piper mate_ID1 | 1 | 连杆 1 |
+| 4 | [link2](step/parts/link2.step) | 待补 | PLA；Piper mate_ID2 | 1 | 连杆 2 |
+| 5 | [link3](step/parts/link3.step) | 待补 | PLA；Piper mate_ID3 | 1 | 连杆 3 |
+| 6 | [link4](step/parts/link4.step) | 待补 | PLA；Piper mate_ID4 | 1 | 连杆 4 |
+| 7 | [link5](step/parts/link5.step) | 待补 | PLA；Piper mate_ID5 | 1 | 连杆 5 |
+| 8 | [trigger](step/parts/trigger.step) | 待补 | PLA；Piper mate_ID6-0 | 1 | 手柄／扳机 |
+| 9 | [finger-ring-1](step/parts/finger-ring-1.step) | 待补 | PLA；Piper mate_ID6-1 | 1 | 指环 1 |
+| 10 | [finger-ring-2](step/parts/finger-ring-2.step) | 待补 | PLA；Piper mate_ID6-2 | 1 | 指环 2 |
+| 11 | 舵机连接线 | 待补 | A2007H03 × 2；100 mm | 4 | 双头反向 |
+| 12 | 舵机连接线 | 待补 | A2007H03 × 2；140 mm | 1 | 双头反向 |
+| 13 | 舵机连接线 | 待补 | A2007H03 × 2；250 mm | 1 | 双头反向 |
+| 14 | 转接线 | 待补 | A2007H03 转 PH2.0；100 mm | 1 | 双头同向 |
+| 15 | 内六角螺丝 | 待补 | PM M1.6 × 4 mm；黑色；12.9 级 | 8 | 装机用 |
+| 16 | 十字槽螺丝 | 待补 | PM M1.6 × 4 mm | 54 | 装机用 |
+| 17 | 沉头螺丝 | 待补 | M3 × 10；黑色；十字槽 | 1 | 装机用 |
+| 18 | 防松螺母 | 待补 | M3；黑色 | 1 | 装机用 |
+| 19 | UC-01 | 待补 | PCBA，带 DC5521 母头电源线 | 1 | 线径 0.75 mm²；长度 150 mm |
 
-第 17–19 项螺钉图片为 AI 生成示意图；第 17、18 项已按 M1.6 × 4 mm 调整外观比例，不作为带尺寸的加工图纸。采购时以规格列为准。
+UC-01 盖子、前壳和安装板可在 [step/parts/](step/parts/)下载，但该 BOM 没有单独列明数量。请按实际配置确认适配关系和用量。整机装配模型不额外计作一个物料。
 
-第 13–16 项连接线图片为依据接头参考图制作的 AI 生成示意图，不按比例绘制，也不作为引脚接线依据；线长以规格列为准，接线请核对实际硬件。
+原表另列的实用配件包括紫色 222 低强度螺丝胶、1 m USB-A 转 USB-C 数据线和两个 4 寸 F 夹。包装、备用螺丝／线材及另列的裸板 UC-01 不叠加到装机数量中。实际套件内容请以订单为准。
 
-| 序号 | 零件名称 | 型号 / 规格 | 图片 | 说明 | 数量 |
-| :---: | --- | --- | :---: | --- | :---: |
-| 1 | UART 总线舵机 | RP6-U15H-M | <a href="images/rp6-u15h-m.png"><img src="images/rp6-u15h-m.png" alt="RP6-U15H-M" width="90"></a> | 空心杯电机；12-bit 绝对值编码器；六个手臂关节＋手柄输入；J1-ID0–J7-ID6 | 7 |
-| 2 | 基座 | piper-mate-base | <a href="images/base.png"><img src="images/base.png" alt="base" width="90"></a> | 米白色 PLA 打印件 | 1 |
-| 3 | 连杆 1 | piper-mate-link1 | <a href="images/link1.png"><img src="images/link1.png" alt="link1" width="90"></a> | 米白色 PLA 打印件 | 1 |
-| 4 | 连杆 2 | piper-mate-link2 | <a href="images/link2.png"><img src="images/link2.png" alt="link2" width="90"></a> | 黄色 PLA 打印件 | 1 |
-| 5 | 连杆 3 | piper-mate-link3 | <a href="images/link3.png"><img src="images/link3.png" alt="link3" width="90"></a> | 黄色 PLA 打印件 | 1 |
-| 6 | 连杆 4 | piper-mate-link4 | <a href="images/link4.png"><img src="images/link4.png" alt="link4" width="90"></a> | 米白色 PLA 打印件 | 1 |
-| 7 | 连杆 5 | piper-mate-link5 | <a href="images/link5.png"><img src="images/link5.png" alt="link5" width="90"></a> | 米白色 PLA 打印件 | 1 |
-| 8 | 手柄 | piper-mate-handle | <a href="images/trigger.png"><img src="images/trigger.png" alt="handle" width="90"></a> | 黄色 PLA 打印件 | 1 |
-| 9 | 右指环 | piper-mate-finger-ring-right | <a href="images/finger-ring-1.png"><img src="images/finger-ring-1.png" alt="right finger ring" width="90"></a> | 米白色 PLA 打印件 | 1 |
-| 10 | 左指环 | piper-mate-finger-ring-left | <a href="images/finger-ring-2.png"><img src="images/finger-ring-2.png" alt="left finger ring" width="90"></a> | 米白色 PLA 打印件 | 1 |
-| 11 | 转接板盖板 | piper-mate-uc01-front-case | <a href="images/uc01-front-case.png"><img src="images/uc01-front-case.png" alt="UC-01 转接板盖板" width="90"></a> | 米白色 PLA 打印件；UC-01 转接板盖板 | 1 |
-| 12 | 转接板底座 | piper-mate-uc01-mount | <a href="images/uc01-mount.png"><img src="images/uc01-mount.png" alt="UC-01 转接板底座" width="90"></a> | 黄色 PLA 打印件；UC-01 转接板底座 | 1 |
-| 13 | 舵机连接线 | A2007H03 × 2<br>100 mm | <a href="images/cables/a2007h03-servo-cable-100mm.png"><img src="images/cables/a2007h03-servo-cable-100mm.png" alt="舵机连接线——AI 生成示意图" width="90"></a> | 两端接头方向相反 | 4 |
-| 14 | 舵机连接线 | A2007H03 × 2<br>140 mm | <a href="images/cables/a2007h03-servo-cable-140mm.png"><img src="images/cables/a2007h03-servo-cable-140mm.png" alt="舵机连接线——AI 生成示意图" width="90"></a> | 两端接头方向相反 | 1 |
-| 15 | 舵机连接线 | A2007H03 × 2<br>250 mm | <a href="images/cables/a2007h03-servo-cable-250mm.png"><img src="images/cables/a2007h03-servo-cable-250mm.png" alt="舵机连接线——AI 生成示意图" width="90"></a> | 两端接头方向相反 | 1 |
-| 16 | 转接线 | A2007H03 转 PH2.0<br>100 mm | <a href="images/cables/a2007h03-ph2-0-adapter-cable-100mm.png"><img src="images/cables/a2007h03-ph2-0-adapter-cable-100mm.png" alt="转接线——AI 生成示意图" width="90"></a> | 两端接头方向相同 | 1 |
-| 17 | 内六角圆柱头螺钉 | PM M1.6 × 4 mm | <a href="images/fasteners/m1-6-4-socket-head-cap-screw.png"><img src="images/fasteners/m1-6-4-socket-head-cap-screw.png" alt="PM M1.6 × 4 mm 内六角圆柱头螺钉——AI 生成示意图" width="90"></a> | 黑色；12.9 级 | 8 |
-| 18 | 十字槽盘头螺钉 | PM M1.6 × 4 mm | <a href="images/fasteners/m1-6-4-phillips-pan-head-screw.png"><img src="images/fasteners/m1-6-4-phillips-pan-head-screw.png" alt="PM M1.6 × 4 mm 十字槽盘头螺钉——AI 生成示意图" width="90"></a> | 黑色 | 54 |
-| 19 | 十字槽沉头螺钉 | PM M3 × 10 mm | <a href="images/fasteners/m3-10-phillips-countersunk-head-screw.png"><img src="images/fasteners/m3-10-phillips-countersunk-head-screw.png" alt="黑色 M3 × 10 十字槽沉头螺钉——AI 生成示意图" width="90"></a> | 黑色；AI 生成示意图 | 1 |
-| 20 | 防松螺母 | M3 | <a href="images/fasteners/m3-nut.png"><img src="images/fasteners/m3-nut.png" alt="M3 防松螺母" width="90"></a> | 黑色 | 1 |
-| 21 | TTL／USB 舵机适配器 | UC-01 | <a href="images/uc-01.webp"><img src="images/uc-01.webp" alt="UC-01" width="90"></a> | PCBA，带 DC5521 母头电源线；线径 0.75 mm²，长 150 mm | 1 |
+<a id="printing"></a>
 
-## 许可
+## 🖨️ 打印项目
 
-硬件许可尚未确定。复制或改名文件不构成新的许可授权。
+| 项目 | 打印机／材料 | 文件内全局配置 | 状态 |
+| --- | --- | --- | --- |
+| [piper-mate.3mf](printing/3mf/piper-mate.3mf) | Bambu Lab P1S、0.4 mm 喷嘴、PLA | 0.2 mm 层高；30% 填充；5 层墙 | 仓库原有打印配置 |
+| [piper-mate-09-01.3mf](printing/3mf/piper-mate-09-01.3mf) | Bambu Lab P1S、0.4 mm 喷嘴、PLA | 0.2 mm 层高；15% 填充；4 层墙 | 源文件标注“9.1 更新”；适配和强度未验证 |
 
-这些资料有错误或需要帮助？请携带型号和相关文件／条目联系[支持中心](https://fashionstar.com.hk/support/)。
+上述参数来自项目元数据，不是打印推荐值。请在切片软件中核对逐对象覆盖参数、支撑和朝向。09-01 项目的 UC-01 外壳布局不同，未经试装不要混用版本。尚未提供独立 STL 文件。另一个以“手柄”命名的源项目实际上包含多个手臂零件，因此不作为仅手柄打印项目提供。
+
+<a id="dimensions"></a>
+
+## 📐 尺寸图
+
+[![PiPER-Mate 尺寸图](images/dimensions.png)](drawings/piper-mate.pdf)
+
+打开 [PDF](drawings/piper-mate.pdf)查看尺寸，或使用 [DWG](drawings/piper-mate.dwg)进行 CAD 编辑。制作前请核对图纸与所选模型的版本一致性。

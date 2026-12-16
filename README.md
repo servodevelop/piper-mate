@@ -1,243 +1,128 @@
-# PiPER-Mate
+<h1 align="center">🦾 PiPER-Mate</h1>
 
-[中文](README.zh.md)
+<p align="center"><strong>6+1 DoF Leader Arm for AgileX PiPER</strong><br>Hand-guided teaching · Teleoperation · Robot-learning data collection</p>
 
-## Ecosystem
+<p align="center">
+  <a href="hardware/"><img src="https://img.shields.io/badge/DOF-6%2B1-16A085?style=flat-square" alt="6+1 DoF"></a>
+  <a href="python-sdk/"><img src="https://img.shields.io/badge/Python-SDK-3776AB?style=flat-square" alt="Python SDK"></a>
+  <a href="ros2-humble/"><img src="https://img.shields.io/badge/ROS_2-Humble-22314E?style=flat-square" alt="ROS 2 Humble"></a>
+  <a href="lerobot/"><img src="https://img.shields.io/badge/LeRobot-Integration-FFD21E?style=flat-square" alt="LeRobot"></a>
+</p>
 
-piper-mate is the main repository for the PiPER-Mate robotic arm project within the Star Arm 102 ecosystem, covering leader-follower teleoperation with Python SDK, ROS 2, and LeRobot workflows.
+<p align="center">🌐 <strong>English</strong> / <a href="README.zh.md">简体中文</a></p>
 
-- 🔗 [Star Arm 102 Series Hub](https://fashionstar.com.hk/robot-arm/star-arm-102/)
-- 🐙 [Main Repo: Star-Arm-102](https://github.com/servodevelop/Star-Arm-102)
+<p align="center"><a href="https://fashionstar.com.hk/robot-arm/piper-mate/">🌐 Product overview</a> · <a href="https://fashionstar.com.hk/store/product/robot-arm-piper-mate/">🛒 Shop</a> · <a href="https://fashionstar.com.hk/support/">💬 Support</a></p>
 
-![Programming Language](https://img.shields.io/badge/language-Python-blue?style=flat-square)
-![Framework](https://img.shields.io/badge/framework-ROS2%20Humble-orange?style=flat-square)
-![Hardware](https://img.shields.io/badge/hardware-PiPER%20Mate%20%2B%20Piper-green?style=flat-square)
-![OS](https://img.shields.io/badge/OS-Ubuntu%2022.04-purple?style=flat-square)
-![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)
+<p align="center"><a href="https://fashionstar.com.hk/store/product/robot-arm-piper-mate/"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-03.webp" alt="PiPER-Mate leader arm" width="480"></a></p>
 
----
+## 📑 Contents
 
-## 📖 Project Overview
+- [📖 Introduction](#introduction)
+- [🦾 Dual-arm teleoperation (2 control 2)](#dual)
+- [🔧 Specifications](#specifications)
+- [🛒 Where to buy](#where-to-buy)
+- [🚀 Get started](docs/README.md)
+- [⚙️ Hardware, BOM & print files](hardware/)
+- [🐍 Python SDK](python-sdk/)
+- [🦾 ROS 2 Humble](ros2-humble/)
+- [🤗 LeRobot data collection & training](lerobot/)
+- [🛠️ Repository structure](#repository-structure)
+- [🔗 Related projects](#related-projects)
 
-PiPER-Mate is a robotic arm teleoperation project that uses a **PiPER Mate robotic arm** to remotely control a **Piper robotic arm** in real time. It provides three control methods for robotics research, teleoperation teaching, and AI training data collection.
+<a id="introduction"></a>
 
-### ✨ Key Features
+## 📖 Introduction
 
-- 🤖 **Multiple control methods**: ROS 2 Humble, the LeRobot framework, and Python SDK
-- ⚡ **High control frequency**: real-time teleoperation at up to 100 Hz
-- 🔄 **Automatic joint mapping**: converts PiPER Mate joint angles into Piper control commands
-- 🛡️ **Safety protection**: built-in joint limits, torque control, and exception detection
-- 🎯 **Gripper control**: optional coordinated gripper control
+PiPER-Mate is a compact leader arm from **[Fashion Star](https://fashionstar.com.hk/)**, designed around the AgileX PiPER joint layout for hand-guided teleoperation and demonstration collection.
 
-<a id="product-specifications"></a>
+- **Six joints plus a trigger:** guide the arm and control the follower gripper with one hand.
+- **Three software paths:** direct Python control, ROS 2 Humble nodes, and LeRobot adapters for recording demonstrations and training policies.
+- **Single-arm and dual-arm control:** Python SDK and LeRobot both provide two-leader/two-follower teleoperation without force feedback.
+- **Build and modify:** browse the assembly BOM, STEP models, dimension drawings, native CAD source and 3MF print projects.
 
-### Product Specifications
+This repository contains the PiPER-Mate leader resources and PiPER integration code. The follower needs its own hardware, power supply and CAN interface. See [setup and current validation limits](docs/README.md) before first use; the project-wide license is [pending confirmation](LICENSE.md).
+
+<a id="dual"></a>
+
+## 🦾 Dual-arm teleoperation (2 control 2)
+
+Two PiPER-Mate leaders independently control two Piper followers: left to left and right to right, with six joints and a gripper per side. Each leader needs a separate USB serial connection and each follower a separate CAN interface.
+
+| Workflow | Entry and instructions |
+| --- | --- |
+| Python position teleoperation, without force feedback | [piper_pipermate_dual.py](python-sdk/piper_pipermate_dual.py) · [Ports, parameters and startup](python-sdk/README.md#dual) |
+| LeRobot dual-arm teleoperation and recording, without force feedback | [Dual-arm adapters and commands](lerobot/README.md#dual), with 14 position features and shared cameras |
+
+The default mapping is `/dev/ttyUSB0` → `can0` on the left and `/dev/ttyUSB1` → `can1` on the right; all four connections are configurable. Python followers need to be enabled separately; LeRobot enables them during connection. Left/right commands are sent sequentially. Simulation tests cover routing, mapping and error handling; physical following, stopping, actual timing and dataset recording remain unverified.
+
+<a id="specifications"></a>
+
+## 🔧 Specifications
 
 | Specification | PiPER-Mate leader |
 | --- | --- |
-| Reach | 400 mm |
-| DoF | 6 arm joints + 1 trigger |
-| Product mechanical travel | Joint 0: −154° to +154°<br>Joint 1: 0° to 195°<br>Joint 2: −175° to 0°<br>Joint 3: −102° to +102°<br>Joint 4: −142° to +142°<br>Joint 5: −120° to +120° |
-| Joint servos | RP6-U15H-M × 7 |
-| Servo specifications | Voltage range: 9.0–12.6 V<br>Motor type: coreless<br>Encoder: 12-bit absolute encoder<br>Gear ratio: 257:1<br>Housing: all-aluminum alloy<br>Communication protocol: UART bus<br>Static torque: 15 kg-cm<br>Dynamic torque: 6 kg-cm<br>No-load speed: 100 rpm<br>Stall current: 2 A<br>Dimensions: 31.5 × 21 × 27.6 mm<br>Servo weight: 41 g |
-| Communication | UART bus; UC-01 USB interface; examples use 1,000,000 baud |
-| Power | 12 V, 3 A, DC5521 |
-| Arm weight | 500 g |
-| Follower connection | AgileX PiPER over USB-to-CAN, 1 Mbit/s |
+| Reach / DoF | 400 mm / 6 arm joints + 1 trigger |
+| Joint servos | RP6-U15H-M × 7 (assembly BOM) |
+| Position sensing | 12-bit absolute encoder |
+| Communication | UART bus, UC-01 USB interface; examples use 1,000,000 baud |
+| Leader power | 12 V, 3 A, DC5521 |
+| Arm weight | 500 g (product specification) |
+| Follower connection | AgileX PiPER via USB-to-CAN, 1 Mbit/s |
 
-For joint numbers, servo IDs and software names, see [Joint and servo ID mapping](docs/specifications.md#joint-ids-and-names).
+Product values refer to the [store specification](https://fashionstar.com.hk/store/product/robot-arm-piper-mate/). Joint ranges and software command limits are listed separately in [hardware resources](hardware/README.md#specifications). The Python example requests a 100 Hz loop; this is a setting, not a measured end-to-end rate.
 
----
+<a id="where-to-buy"></a>
 
-## 🚀 Quick Start
+## 🛒 Where to buy
 
-### Requirements
+Choose **Fully Assembled** or **DIY Kit** on the [PiPER-Mate product page](https://fashionstar.com.hk/store/product/robot-arm-piper-mate/). Check the selected option for package contents, adapter availability, price and lead time.
 
-| Item | Requirement |
-|------|------|
-| Operating system | Ubuntu 22.04 |
-| ROS version | ROS2 Humble |
-| Hardware | PiPER Mate robotic arm + Piper robotic arm |
-| Driver | [CH340 USB Driver](https://www.wch.cn/downloads/CH341SER_EXE.html) |
+Building your own? Start with the [hardware BOM and files](hardware/README.md).
 
-### Installation
+<a id="repository-structure"></a>
 
-#### Method 1: Python SDK (recommended for beginners)
-
-```bash
-# 1. Install dependencies
-sudo apt update && sudo apt install can-utils ethtool
-sudo pip install pyserial fashionstar-uart-sdk piper-sdk python-can scipy
-
-# 2. Configure the CAN interface
-cd piper-mate
-bash find_all_can_port.sh
-bash can_activate.sh can0 1000000
-
-# 3. Run the program
-sudo chmod 777 /dev/ttyUSB*
-python3 ./Python_SDK/piper_pipermate.py
-```
-
-#### Method 2: ROS 2 Humble
-
-```bash
-# 1. Install ROS 2 dependencies
-cd ROS2_HUMBLE
-colcon build
-source install/setup.bash
-
-# 2. Start nodes (two terminals required)
-# Terminal 1: start the PiPER Mate driver
-ros2 run piper_mate driver --ros-args -p port:=/dev/ttyUSB0 -p auto_enable:=false
-
-# Terminal 2: start Piper control
-bash can_activate.sh can0 1000000
-ros2 run piper piper_single_ctrl --ros-args -p can_port:=can0 -p auto_enable:=true
-```
-
-#### Method 3: LeRobot framework
-
-```bash
-# See Lerobot/README.md for configuration instructions
-```
-
----
-
-## 📂 Project Structure
+## 🛠️ Repository structure
 
 ```text
-PiPER-Mate/
-├── Python_SDK/                  # Python SDK control workflow
-│   ├── piper_pipermate.py       # Main control program
-│   └── README.md                # Detailed usage documentation
-├── ROS2_HUMBLE/                 # ROS 2 control workflow
-│   ├── src/piper/               # Piper driver node
-│   ├── src/piper_mate/          # Piper_mate driver node
-│   ├── src/piper_msgs/          # Piper message definitions
-│   └── README.md                # ROS 2 usage documentation
-├── Lerobot/                     # LeRobot control workflow
-│   ├── lerobot_robot_piper/     # Piper robot configuration
-│   ├── lerobot_teleoperator_pipermate/  # Teleoperator
-│   └── piper-star_en.md         # LeRobot documentation (English)
-│   └── piper-star.md            # LeRobot documentation
-│   └── README.md                # Usage steps
-├── docs/                        # Joint, servo ID and software-name mapping
-├── hardware/                    # Hardware resources and BOM
-├── can_activate.sh              # CAN interface activation (repository root)
-├── can_config.sh                # CAN interface configuration
-└── README.md                    # This document
+piper-mate/
+├── README.md
+├── README.zh.md
+├── hardware/
+│   ├── step/
+│   │   ├── assembly/
+│   │   └── parts/
+│   ├── printing/3mf/
+│   ├── drawings/
+│   ├── cad-source/
+│   ├── images/
+│   └── assembly-guide/
+├── python-sdk/
+├── ros2-humble/src/
+├── lerobot/
+│   ├── lerobot_robot_piper/
+│   └── lerobot_teleoperator_pipermate/
+├── docs/
+├── scripts/
+├── can_activate.sh
+├── can_config.sh
+├── can_muti_activate.sh
+├── find_all_can_port.sh
+├── .github/
+├── CONTRIBUTING.md
+└── LICENSE.md
 ```
 
----
+<a id="related-projects"></a>
 
-## 🎯 Control Method Comparison
+## 🔗 Related projects
 
-| Feature | Python SDK | ROS2 HUMBLE | Lerobot |
-|------|------------|-------------|---------|
-| Difficulty | ⭐ Easy | ⭐⭐⭐ Medium | ⭐⭐⭐⭐⭐ Advanced |
-| Real-time performance | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐⭐ |
-| Extensibility | ⭐⭐ | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ |
-| Use cases | Quick testing, teaching | Robotic system integration | AI training, research |
+- [Fashion Star UART/RS-485 Bus Servo SDK](https://github.com/servodevelop/servo-uart-rs485-sdk)
+- [Fashion Star CAN Bus Servo SDK](https://github.com/servodevelop/servo-canbus-sdk)
+- [Star Arm 102](https://github.com/servodevelop/Star-Arm-102) — LD / HD leaders and FL follower, with hardware and robot-learning resources.
+- [StarAI Arm](https://github.com/servodevelop/lerobot-starai) — Violin leader with Viola / Cello followers.
+- [AgileX PiPER SDK](https://github.com/agilexrobotics/piper_sdk) · [PiPER ROS 2](https://github.com/agilexrobotics/piper_ros/tree/humble)
+- [LeRobot](https://github.com/huggingface/lerobot) · [Fashion Star integration fork](https://github.com/servodevelop/lerobot)
 
----
+Thanks to the original contributors, including [Welt-liu](https://github.com/Welt-liu), and the AgileX and LeRobot communities.
 
-## 🔧 Hardware Connection
-
-### Connection Topology
-
-~~~text
-PiPER Mate robotic arm <-- USB --> Computer (Ubuntu 22.04)
-                                      |
-                                     USB
-                                      |
-Piper robotic arm     <-- CAN --> CAN-to-USB adapter
-~~~
-
----
-
-## ⚠️ Safety Notes
-
-1. **Pre-operation check**: ensure that the arm is clear of obstacles and the workspace is safe.
-2. **Emergency stop**: press `Ctrl+C` while the program is running to stop immediately.
-3. **Joint limits**: safety angle limits are set automatically to prevent out-of-range motion.
-4. **Power management**: ensure stable power to avoid voltage fluctuations.
-
----
-
-## 🐛 Troubleshooting
-
-### Common Issues
-
-**Q1: Cannot find the `/dev/ttyUSB0` device?**
-
-```bash
-# Check USB devices
-ls -l /dev/ttyUSB*
-
-# Check the CH340 driver
-lsusb | grep CH340
-
-# If the driver is missing, download and install it from the official website.
-```
-
-**Q2: Cannot activate the CAN interface?**
-
-```bash
-# Find CAN ports
-bash find_all_can_port.sh
-
-# Activate the CAN interface manually
-sudo ip link set can0 type can bitrate 1000000
-sudo ip link set up can0
-
-# Check CAN interface status
-ip link show can0
-```
-
-**Q3: Robotic arm connection failed?**
-
-- Check whether the USB cable is loose.
-- Confirm that the robotic arm is powered on.
-- Check the driver-board switch position (it should point toward the power connector).
-- Try a different USB port.
-
-**Q4: Does the program fail to stop when USB disconnects?**
-
-The program includes exception handling. If the PiPER Mate USB connection is lost, it terminates automatically and displays an error message:
-
-```bash
-❌ Fatal error: PiPER Mate USB connection lost!
-```
-
----
-
-## 📖 Detailed Documentation
-
-Choose a control method to read its detailed documentation:
-
-- 📘 **[Python SDK Detailed Documentation](./Python_SDK/README.md)** - Recommended: the easiest way to get started
-- 📗 **[ROS2 HUMBLE Detailed Documentation](./ROS2_HUMBLE/README.md)** - Suitable for robotic system integration
-- 📙 **[Lerobot Detailed Documentation](./Lerobot/README.md)** - Suitable for AI training and research
-- ⚙️ **[Hardware Resources](./hardware/README.md)** - STEP, 3MF (coming soon), drawings and BOM
-
-## 📄 License
-
-This project is open source under the [MIT License](LICENSE).
-
----
-
-## 👥 Authors and Acknowledgements
-
-- **Project maintainer**: [Welt-liu](https://github.com/Welt-liu)
-- **Thanks** to the PiPER Mate and Piper teams for hardware support.
-
----
-
-## 🔗 Related Links
-
-- [PiPER Mate official repository](https://github.com/servodevelop/piper-mate/tree/main)
-- [Piper ROS 2 official repository](https://github.com/agilexrobotics/piper_ros/tree/humble/)
-- [LeRobot framework](https://github.com/huggingface/lerobot)
-
----
+[Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/servodevelop/piper-mate/issues) · [License scope](LICENSE.md)

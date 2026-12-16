@@ -1,0 +1,7 @@
+Source: https://github.com/agilexrobotics/agx_arm_urdf
+Revision: 680fa925cd00db7e2628563d2edc5540963045de
+Files: piper/urdf/piper_description.urdf, piper/urdf/piper_with_gripper_description.xacro
+License: MIT; original notice in LICENSE.
+Local changes: merge base and stock gripper; fix three gripper prismatic joints at zero.
+Purpose: experimental six-joint inverse dynamics, upright Piper (no suffix).
+Unverified: physical revision, torque calibration, payload, friction and performance.

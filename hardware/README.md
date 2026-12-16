@@ -1,73 +1,112 @@
 # PiPER-Mate hardware
 
-[← PiPER-Mate](../README.md)　|　<sub>**English** / [简体中文](README.zh.md)</sub>
+[← PiPER-Mate](../README.md)　|　🌐 **English** / [简体中文](README.zh.md)
 
 <p align="center">
-  <a href="images/piper-mate-main-image-01.webp"><img src="images/piper-mate-main-image-01.webp" alt="PiPER-Mate product view 1" width="15%"></a>
-  <a href="images/piper-mate-main-image-02.webp"><img src="images/piper-mate-main-image-02.webp" alt="PiPER-Mate product view 2" width="15%"></a>
-  <a href="images/piper-mate-main-image-03.webp"><img src="images/piper-mate-main-image-03.webp" alt="PiPER-Mate product view 3" width="15%"></a>
-  <a href="images/piper-mate-main-image-04.webp"><img src="images/piper-mate-main-image-04.webp" alt="PiPER-Mate product view 4" width="15%"></a>
-  <a href="images/piper-mate-main-image-05.webp"><img src="images/piper-mate-main-image-05.webp" alt="PiPER-Mate product view 5" width="15%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-01.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-01.webp" alt="PiPER-Mate view 1" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-02.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-02.webp" alt="PiPER-Mate view 2" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-03.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-03.webp" alt="PiPER-Mate view 3" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-04.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-04.webp" alt="PiPER-Mate view 4" width="18%"></a>
+<a href="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-05.webp"><img src="https://fashionstar.com.hk/store/wp-content/uploads/2026/08/piper-mate-main-image-05.webp" alt="PiPER-Mate view 5" width="18%"></a>
 </p>
 
-**Contents:**
+**On this page:**
 
-- [📂 Resources](#resources)
-- [📋 Bill of Materials](#bill-of-materials)
-- [🔢 Joint and servo ID mapping](../docs/specifications.md#joint-ids-and-names)
+- [📂 Download resources](#resources)
+- [🔧 Specifications and command limits](#specifications)
+- [📋 Assembly BOM](#bill-of-materials)
+- [🖨️ Print projects](#printing)
+- [📐 Dimension drawing](#dimensions)
 
 <a id="resources"></a>
 
-## Resources
+## 📂 Download resources
 
-| Directory | Description | Status |
+| Resource | Files | Use / status |
 | --- | --- | --- |
-| [step/](step/) | [Complete assembly STEP](step/piper-mate.step) | ✅ Complete |
-| [3mf/](3mf/) | 3D printing files (3MF) | — Coming soon |
-| [drawings/](drawings/) | Dimension drawing in PDF and DWG | ✅ Complete |
+| Assembly model | [piper-mate.step](step/assembly/piper-mate.step) | Neutral CAD reference; revision alignment with individual parts remains unverified |
+| Part models | [step/parts/](step/parts/) | 12 STEP files; BOM part names link directly to their models |
+| Print projects | [printing/3mf/](printing/3mf/) | Published profile and 09-01 reference; compare settings below |
+| Dimension drawing | [PDF](drawings/piper-mate.pdf) · [DWG](drawings/piper-mate.dwg) | Drawing dated 2026-08-14; no assembly sequence |
+| Editable source | [SolidWorks ZIP](cad-source/piper-mate-solidworks.zip) | 20 native files with original filenames; assembly dependencies not verified in SolidWorks |
+| Build preparation | [Assembly and printing guide](assembly-guide/README.md) | Resource selection and checks before building; full assembly tutorial pending |
 
-The STEP assembly is a neutral CAD reference based on the supplied 2026-10-27 release folder.
+The native bundle retains alternate part names to preserve possible assembly references. STEP is the portable starting point; the bundle is not a verified Pack and Go export. Backup files and rendering-session files are excluded.
 
-The assembly tree groups the printed parts under `3D Printed Parts (11)` and the seven servos under `Servos (7)`. Servo instances are labeled `J1-ID0-RP6-U15H-M` through `J7-ID6-RP6-U15H-M (Handle)`; printed-part labels are `piper-mate-base`, `piper-mate-link 1`–`5`, `piper-mate-handle`, and `piper-mate-finger-ring-right` / `left`. The UC-01 adapter board cover and base are also in this group.
+<a id="specifications"></a>
+
+## 🔧 Specifications and command limits
+
+| Specification | PiPER-Mate leader |
+| --- | --- |
+| Reach / DoF | 400 mm / 6 arm joints + 1 trigger |
+| Joint servos | RP6-U15H-M × 7 (assembly BOM) |
+| Position sensing | 12-bit absolute encoder |
+| Communication | UART bus, UC-01 USB interface; examples use 1,000,000 baud |
+| Leader power | 12 V, 3 A, DC5521 |
+| Arm weight | 500 g (product specification) |
+| Follower connection | AgileX PiPER via USB-to-CAN, 1 Mbit/s |
+
+The [product specification](https://fashionstar.com.hk/store/product/robot-arm-piper-mate/) numbers joints from 0. The table pairs these with the software's 1-based names. Mechanical travel and follower command limits serve different purposes.
+
+| Servo ID / joint | Product travel | Python / LeRobot follower command clamp | Direction |
+| --- | --- | --- | --- |
+| 0 / joint1 | −154° to +154° | −150° to +150° | Reverse |
+| 1 / joint2 | 0° to 195° | 0° to 180° | Forward |
+| 2 / joint3 | −175° to 0° | −170° to 0° | Forward |
+| 3 / joint4 | −102° to +102° | −100° to +100° | Reverse |
+| 4 / joint5 | −142° to +142° | −70° to +70° | Forward |
+| 5 / joint6 | −120° to +120° | −120° to +120° | Reverse |
+
+Source: [Python mapping](../python-sdk/piper_pipermate.py) and [LeRobot mapping](../lerobot/lerobot_teleoperator_pipermate/lerobot_teleoperator_pipermate/config_starai_pipermate.py). Trigger conversion differs between workflows; see their guides. Do not enlarge software limits to match the leader's mechanical travel without checking the follower.
 
 <a id="bill-of-materials"></a>
 
-## Bill of Materials
+## 📋 Assembly BOM
 
-The table lists **21 installed items**, with servos listed first. The Model / Specification column uses standardized identifiers for printed parts.
+These **19 installed-item entries** preserve the model numbers, quantities and cable orientations in the assembly BOM. Servos are listed first. Printed-part filenames use the names below; original BOM identifiers remain in the description column.
 
-3MF printing files will be provided in [3mf/](3mf/); they are not yet available. Print settings are not listed here; choose layer height, wall count and infill for your printer and filament.
+| No. | Name | Image | Specification / description | Qty. | Notes |
+| :---: | --- | :---: | --- | :---: | --- |
+| 1 | RP6-U15H-M | Pending | Coreless UART bus servo | 7 | Six arm joints + trigger |
+| 2 | [base](step/parts/base.step) | Pending | PLA; Piper mate_ID0 | 1 | Base |
+| 3 | [link1](step/parts/link1.step) | Pending | PLA; Piper mate_ID1 | 1 | Link 1 |
+| 4 | [link2](step/parts/link2.step) | Pending | PLA; Piper mate_ID2 | 1 | Link 2 |
+| 5 | [link3](step/parts/link3.step) | Pending | PLA; Piper mate_ID3 | 1 | Link 3 |
+| 6 | [link4](step/parts/link4.step) | Pending | PLA; Piper mate_ID4 | 1 | Link 4 |
+| 7 | [link5](step/parts/link5.step) | Pending | PLA; Piper mate_ID5 | 1 | Link 5 |
+| 8 | [trigger](step/parts/trigger.step) | Pending | PLA; Piper mate_ID6-0 | 1 | Handle / trigger |
+| 9 | [finger-ring-1](step/parts/finger-ring-1.step) | Pending | PLA; Piper mate_ID6-1 | 1 | First finger ring |
+| 10 | [finger-ring-2](step/parts/finger-ring-2.step) | Pending | PLA; Piper mate_ID6-2 | 1 | Second finger ring |
+| 11 | Servo cable | Pending | A2007H03 × 2; 100 mm | 4 | Reversed connector orientation |
+| 12 | Servo cable | Pending | A2007H03 × 2; 140 mm | 1 | Reversed connector orientation |
+| 13 | Servo cable | Pending | A2007H03 × 2; 250 mm | 1 | Reversed connector orientation |
+| 14 | Adapter cable | Pending | A2007H03 to PH2.0; 100 mm | 1 | Same connector orientation |
+| 15 | Socket screw | Pending | PM M1.6 × 4 mm; black; grade 12.9 | 8 | Installed hardware |
+| 16 | Phillips screw | Pending | PM M1.6 × 4 mm | 54 | Installed hardware |
+| 17 | Countersunk screw | Pending | M3 × 10; black; Phillips | 1 | Installed hardware |
+| 18 | Locknut | Pending | M3; black | 1 | Installed hardware |
+| 19 | UC-01 | Pending | PCBA with DC5521 female power lead | 1 | 0.75 mm² lead; 150 mm length |
 
-Screw images in rows 17–19 are AI-generated illustrations. The proportions in rows 17–18 have been adjusted for M1.6 × 4 mm; they are not dimensioned manufacturing drawings. Use the specification column for purchasing.
+The UC-01 cover, front case and mount are available in [step/parts/](step/parts/) but are not separately quantified in this BOM. Confirm their fit and required quantities for your configuration. The assembly model is not an additional BOM item.
 
-Cable images in rows 13–16 are AI-generated illustrations based on the connector reference. They are not to scale and do not define pin assignments; use the specification column for cable lengths and verify wiring against the actual hardware.
+Useful accessories listed separately in the source include low-strength purple 222 threadlocker, a 1 m USB-A to USB-C cable and two 4-inch F-clamps. Packaging, spare screws/cables and a separately listed bare UC-01 are not added to installed quantities. Confirm the actual kit contents with your order.
 
-| No. | Part Name | Model / Specification | Image | Description | Quantity |
-| :---: | --- | --- | :---: | --- | :---: |
-| 1 | UART bus servo | RP6-U15H-M | <a href="images/rp6-u15h-m.png"><img src="images/rp6-u15h-m.png" alt="RP6-U15H-M" width="90"></a> | Coreless motor; 12-bit absolute encoder; six arm joints plus trigger; J1-ID0–J7-ID6 | 7 |
-| 2 | Base | piper-mate-base | <a href="images/base.png"><img src="images/base.png" alt="base" width="90"></a> | Ivory, PLA 3D printed part | 1 |
-| 3 | Link 1 | piper-mate-link1 | <a href="images/link1.png"><img src="images/link1.png" alt="link1" width="90"></a> | Ivory, PLA 3D printed part | 1 |
-| 4 | Link 2 | piper-mate-link2 | <a href="images/link2.png"><img src="images/link2.png" alt="link2" width="90"></a> | Yellow, PLA 3D printed part | 1 |
-| 5 | Link 3 | piper-mate-link3 | <a href="images/link3.png"><img src="images/link3.png" alt="link3" width="90"></a> | Yellow, PLA 3D printed part | 1 |
-| 6 | Link 4 | piper-mate-link4 | <a href="images/link4.png"><img src="images/link4.png" alt="link4" width="90"></a> | Ivory, PLA 3D printed part | 1 |
-| 7 | Link 5 | piper-mate-link5 | <a href="images/link5.png"><img src="images/link5.png" alt="link5" width="90"></a> | Ivory, PLA 3D printed part | 1 |
-| 8 | Handle | piper-mate-handle | <a href="images/trigger.png"><img src="images/trigger.png" alt="handle" width="90"></a> | Yellow, PLA 3D printed part | 1 |
-| 9 | Right finger ring | piper-mate-finger-ring-right | <a href="images/finger-ring-1.png"><img src="images/finger-ring-1.png" alt="right finger ring" width="90"></a> | Ivory, PLA 3D printed part | 1 |
-| 10 | Left finger ring | piper-mate-finger-ring-left | <a href="images/finger-ring-2.png"><img src="images/finger-ring-2.png" alt="left finger ring" width="90"></a> | Ivory, PLA 3D printed part | 1 |
-| 11 | Adapter board cover | piper-mate-uc01-front-case | <a href="images/uc01-front-case.png"><img src="images/uc01-front-case.png" alt="UC-01 adapter board cover" width="90"></a> | Ivory, PLA 3D printed part; UC-01 adapter board cover | 1 |
-| 12 | Adapter board base | piper-mate-uc01-mount | <a href="images/uc01-mount.png"><img src="images/uc01-mount.png" alt="UC-01 adapter board base" width="90"></a> | Yellow, PLA 3D printed part; UC-01 adapter board base | 1 |
-| 13 | Servo cable | A2007H03 × 2<br>100 mm | <a href="images/cables/a2007h03-servo-cable-100mm.png"><img src="images/cables/a2007h03-servo-cable-100mm.png" alt="a2007h03 servo cable 100mm — AI-generated illustration" width="90"></a> | Reversed connector orientation between ends | 4 |
-| 14 | Servo cable | A2007H03 × 2<br>140 mm | <a href="images/cables/a2007h03-servo-cable-140mm.png"><img src="images/cables/a2007h03-servo-cable-140mm.png" alt="a2007h03 servo cable 140mm — AI-generated illustration" width="90"></a> | Reversed connector orientation between ends | 1 |
-| 15 | Servo cable | A2007H03 × 2<br>250 mm | <a href="images/cables/a2007h03-servo-cable-250mm.png"><img src="images/cables/a2007h03-servo-cable-250mm.png" alt="a2007h03 servo cable 250mm — AI-generated illustration" width="90"></a> | Reversed connector orientation between ends | 1 |
-| 16 | Adapter cable | A2007H03 to PH2.0<br>100 mm | <a href="images/cables/a2007h03-ph2-0-adapter-cable-100mm.png"><img src="images/cables/a2007h03-ph2-0-adapter-cable-100mm.png" alt="a2007h03 ph2 0 adapter cable 100mm — AI-generated illustration" width="90"></a> | Same connector orientation at both ends | 1 |
-| 17 | Hexagon socket head cap screw | PM M1.6 × 4 mm | <a href="images/fasteners/m1-6-4-socket-head-cap-screw.png"><img src="images/fasteners/m1-6-4-socket-head-cap-screw.png" alt="PM M1.6 × 4 mm hexagon socket head cap screw — AI-generated illustration" width="90"></a> | Black finish, property class 12.9 | 8 |
-| 18 | Phillips pan head machine screw | PM M1.6 × 4 mm | <a href="images/fasteners/m1-6-4-phillips-pan-head-screw.png"><img src="images/fasteners/m1-6-4-phillips-pan-head-screw.png" alt="PM M1.6 × 4 mm Phillips pan head machine screw — AI-generated illustration" width="90"></a> | Black finish | 54 |
-| 19 | Phillips countersunk head machine screw | PM M3 × 10 mm | <a href="images/fasteners/m3-10-phillips-countersunk-head-screw.png"><img src="images/fasteners/m3-10-phillips-countersunk-head-screw.png" alt="Black M3 × 10 Phillips countersunk head screw — AI-generated illustration" width="90"></a> | Black finish; AI-generated illustration | 1 |
-| 20 | Locknut | M3 | <a href="images/fasteners/m3-nut.png"><img src="images/fasteners/m3-nut.png" alt="M3 locknut" width="90"></a> | Black finish | 1 |
-| 21 | TTL/USB servo adapter | UC-01 | <a href="images/uc-01.webp"><img src="images/uc-01.webp" alt="UC-01" width="90"></a> | PCBA with DC5521 female power lead; 0.75 mm² lead, 150 mm long | 1 |
+<a id="printing"></a>
 
-## Licensing
+## 🖨️ Print projects
 
-Hardware licensing remains unresolved. No new license is granted by copying or renaming files.
+| Project | Printer / material | Stored global settings | Status |
+| --- | --- | --- | --- |
+| [piper-mate.3mf](printing/3mf/piper-mate.3mf) | Bambu Lab P1S, 0.4 mm nozzle, PLA | 0.2 mm layers; 30% infill; 5 walls | Existing repository print profile |
+| [piper-mate-09-01.3mf](printing/3mf/piper-mate-09-01.3mf) | Bambu Lab P1S, 0.4 mm nozzle, PLA | 0.2 mm layers; 15% infill; 4 walls | Source marked “9.1 update”; fit and strength not verified |
 
-Found an error in these resources or need help? Contact our [Support Hub](https://fashionstar.com.hk/support/) with your model and the relevant file or item.
+Settings are read from each project's metadata, not a print recommendation. Per-object overrides, supports and orientation must be reviewed in the slicer. The 09-01 project contains a different UC-01 enclosure arrangement; do not mix revisions without a fit check. Individual STL files are not supplied. The separately named handle project contains multiple arm parts and is not presented as a handle-only print.
+
+<a id="dimensions"></a>
+
+## 📐 Dimension drawing
+
+[![PiPER-Mate dimension drawing](images/dimensions.png)](drawings/piper-mate.pdf)
+
+Open the [PDF](drawings/piper-mate.pdf) for dimensions or the [DWG](drawings/piper-mate.dwg) for CAD editing. Check revision agreement with the selected model before fabrication.
